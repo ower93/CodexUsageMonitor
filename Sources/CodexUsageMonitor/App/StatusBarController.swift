@@ -5,30 +5,38 @@ import Combine
 @MainActor
 final class StatusBarController: NSObject {
     private let store: UsageStore
+    private let refresh: () -> Void
     private let statusItem: NSStatusItem
     private var panelController: TransparentUsagePanelController!
-    private var storeObserver: AnyCancellable?
+    private var analyticsController: AnalyticsWindowController?
+    private var speedObserver: AnyCancellable?
+    private let updater: AppUpdateController
 
-    init(store: UsageStore) {
+    init(store: UsageStore, refresh: @escaping () -> Void) {
         self.store = store
+        self.refresh = refresh
+        updater = AppUpdateController(enabled: !store.isDemo)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
         panelController = TransparentUsagePanelController(
             store: store,
             statusItem: statusItem,
+            refresh: refresh,
+            openAnalytics: { [weak self] in self?.openAnalytics() },
             visibilityDidChange: { [weak self] isVisible in
                 self?.statusItem.button?.highlight(isVisible)
             }
         )
         configureStatusButton()
-        observeUsageChanges()
-        updateStatusButton()
+        observeTokenSpeed()
     }
 
     func tearDown() {
         panelController.tearDown()
-        storeObserver?.cancel()
+        analyticsController?.close()
+        analyticsController = nil
+        speedObserver?.cancel()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -41,27 +49,33 @@ final class StatusBarController: NSObject {
         image?.isTemplate = true
         button.image = image
         button.imagePosition = .imageLeading
-        button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         button.target = self
         button.action = #selector(handleStatusItemAction)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.toolTip = store.language.appTitle
+        button.setAccessibilityIdentifier("tokenSpeed.menu")
     }
 
-    private func observeUsageChanges() {
-        storeObserver = store.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.updateStatusButton()
+    private func observeTokenSpeed() {
+        let isDemo = store.isDemo
+        speedObserver = store.tokenSpeed.$snapshot
+            .combineLatest(store.menuQuotaPublisher, store.$language.removeDuplicates())
+            .map { snapshot, quota, language in
+                UsageMenuPresentation(quota: quota, speed: snapshot, language: language, isDemo: isDemo)
             }
-        }
+            .removeDuplicates()
+            .sink { [weak self] presentation in
+                // Use the published values: @Published emits in willSet.
+                self?.applyStatusPresentation(presentation)
+            }
     }
 
-    private func updateStatusButton() {
-        statusItem.button?.title = " \(store.menuPercent)%"
-        statusItem.button?.toolTip = store.language.appTitle
-        statusItem.button?.setAccessibilityLabel(
-            store.language.remainingAccessibilityLabel(percent: store.menuPercent)
-        )
+    private func applyStatusPresentation(_ presentation: UsageMenuPresentation) {
+        guard let button = statusItem.button else { return }
+        let title = " \(presentation.title)"
+        if button.title != title { button.title = title }
+        button.toolTip = presentation.tooltip
+        button.setAccessibilityLabel(presentation.accessibilityLabel)
     }
 
     @objc
@@ -82,6 +96,11 @@ final class StatusBarController: NSObject {
         )
         refresh.target = self
         menu.addItem(refresh)
+        let analytics = NSMenuItem(title: store.language == .english ? "Open Analytics…" : "打开用量分析…",
+                                   action: #selector(openAnalytics), keyEquivalent: "a")
+        analytics.target = self
+        menu.addItem(analytics)
+        menu.addItem(updater.menuItem(english: store.language == .english))
         menu.addItem(.separator())
         let quit = NSMenuItem(
             title: store.language.quitApplication,
@@ -97,7 +116,12 @@ final class StatusBarController: NSObject {
 
     @objc
     private func refreshUsage() {
-        Task { await store.refresh() }
+        refresh()
+    }
+
+    @objc func openAnalytics() {
+        if analyticsController == nil { analyticsController = AnalyticsWindowController(store: store, refresh: refresh) }
+        analyticsController?.show()
     }
 
     @objc

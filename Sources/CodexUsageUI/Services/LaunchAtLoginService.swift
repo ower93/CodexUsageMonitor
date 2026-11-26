@@ -1,6 +1,7 @@
+import Foundation
 import ServiceManagement
 
-enum LaunchAtLoginState: Equatable {
+public enum LaunchAtLoginState: String, Equatable, Sendable {
     case disabled
     case enabled
     case requiresApproval
@@ -11,8 +12,8 @@ enum LaunchAtLoginState: Equatable {
 }
 
 @MainActor
-enum LaunchAtLoginService {
-    static var state: LaunchAtLoginState {
+public enum LaunchAtLoginService {
+    public static var state: LaunchAtLoginState {
         switch SMAppService.mainApp.status {
         case .enabled:
             return .enabled
@@ -24,7 +25,7 @@ enum LaunchAtLoginService {
     }
 
     @discardableResult
-    static func setEnabled(_ enabled: Bool) throws -> LaunchAtLoginState {
+    public static func setEnabled(_ enabled: Bool) throws -> LaunchAtLoginState {
         let service = SMAppService.mainApp
         if enabled {
             switch service.status {
@@ -50,5 +51,17 @@ enum LaunchAtLoginService {
 
     static func openSystemSettings() {
         SMAppService.openSystemSettingsLoginItems()
+    }
+}
+
+/// Explicit opt-in for local installation tooling. Preview/test bundles and
+/// normal launches cannot silently register a temporary login item.
+public enum LaunchAtLoginRequest {
+    public static func shouldEnable(arguments: [String], bundleIdentifier: String?,
+                                    bundlePath: String, isDemo: Bool) -> Bool {
+        !isDemo && arguments.contains("--enable-launch-at-login")
+            && bundleIdentifier == "com.kevinchen.CodexUsageMonitor"
+            && URL(fileURLWithPath: bundlePath).resolvingSymlinksInPath().path
+                == "/Applications/CodexUsageMonitor.app"
     }
 }
