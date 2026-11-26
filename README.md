@@ -4,14 +4,14 @@
 
 [中文](#中文) · [English](#english)
 
-**Development candidate — not a newly published release.** The local 2.0.1 (10)
-build is ad-hoc signed. Developer ID, notarization, and a signed old-to-new
+**Development source — no new binary release.** This branch is 2.0.1 (11).
+The default local build is ad-hoc signed. Developer ID, notarization, and a signed old-to-new
 update test remain release gates. Existing [GitHub releases](https://github.com/ower93/CodexUsageMonitor/releases)
 may contain an older version; check its version and release notes.
 
 ## 中文
 
-原生 macOS 菜单栏工具：一眼查看 Codex 剩余额度，在独立分析窗口中追溯
+原生 macOS 菜单栏工具：同时查看剩余额度百分比和本机已记录的输出 token/s，在独立分析窗口中追溯
 「哪个聊天、哪种模型、哪一天」贡献了多少本机 token 和 API 等值估算。
 这不是网页，也不是实际账单或已经证实的订阅节省。
 
@@ -20,12 +20,17 @@ may contain an older version; check its version and release notes.
 
 截图由实际原生视图和虚构数据生成，不包含真实聊天。上图为展示所有卡片而加高的预览；
 菜单面板在较小屏幕上滚动，底部分析入口保持可见。
+速度的口径与验收边界见[速度监测说明](docs/TOKEN_SPEED.md)和[验收记录](docs/V2_IMPLEMENTATION.md)。
 
 ### 2.0 的重点
 
 - **可信状态：** 额度、账户 token、最近聊天、本机费用分别记录新鲜度。
   连接中、实时、旧数据、不可用和演示模式明确区分；缺失数字显示「—」，不冒充 0。
-- **额度兼容：** 优先读取多组额度，支持菜单栏选择额度组及旧单组结构。
+- **实时速度估算：** 菜单栏汇总近 30 秒的已记录输出速度，Recent Tasks 展开
+  每个聊天及子任务；不重复计算输入缓存或推理子集。它不是模型瞬时生成速度，
+  不保证覆盖所有聊天／设备。详见[速度口径与边界](docs/TOKEN_SPEED.md)。
+- **额度兼容：** 菜单栏同时显示选定窗口的剩余额度与速度（例如 `78% · 24 token/s`），
+  面板保留多组额度，并兼容旧单组结构。未知额度为 `—%`，旧额度标 `!`。
   账户「近 7 天」与本机费用「本周」不是同一个口径。
 - **原生分析：** 概览、聊天明细、模型、数据状态；日期/模型筛选、搜索、排序、
   父子聊天展开。点击模型或每日数据继续查看相关聊天。
@@ -51,6 +56,7 @@ may contain an older version; check its version and release notes.
 | 剩余额度、重置时间 | Codex `account/rateLimits/read` | 不能按 token 数推算订阅额度 |
 | 账户近 7 天与累计 token | Codex `account/usage/read`，若版本支持 | 不一定与本机日志范围相同 |
 | 最近聊天 | `thread/list` + 本机计数 | 最新聊天不是可靠的当前活跃任务判断 |
+| 输出 token/s | 本机独立响应记录的 30 秒窗口 | 非纯解码速度；批量落盘、未观测聊天可能造成延迟和缺口 |
 | 美元等值估算 | 本机会话日志 + 冻结价格 | 非实际账单，不保证覆盖其他机器或删除的日志 |
 
 应用通过本地 `app-server --stdio` 复用 Codex 登录，不直接读取或导出认证令牌。
@@ -62,21 +68,29 @@ Codex helper 自身会正常访问账户服务。不需要新的 API Key。
 
 ## English
 
-A native macOS menu bar monitor with an independent analytics window. Check
-remaining quota, then explore which chats, models, and recorded days contributed
-to locally observed tokens and estimated API-equivalent value.
+A native macOS menu bar monitor with an independent analytics window. See
+remaining quota and locally recorded output token/s together, then explore which
+chats, models, and recorded days contributed to locally observed tokens and
+estimated API-equivalent value.
 
 <p><img src="outputs/CodexUsageMonitor-preview-en.png" width="330" alt="Expanded English panel using demo data"></p>
 <p><img src="outputs/CodexUsageMonitor-analytics-en.png" width="1000" alt="Native English analytics using synthetic data"></p>
 
 Previews use synthetic data, not real chats. The expanded menu shows all cards;
 the real menu scrolls to fit the available screen.
+See [the speed contract](docs/TOKEN_SPEED.md) and
+[acceptance evidence](docs/V2_IMPLEMENTATION.md) for scope and limitations.
 
 ### What changed
 
 - Independent loading/live/stale/unavailable/demo states and source freshness.
   Missing is not zero.
-- Multiple quota buckets, selectable menu quota, and legacy response fallback.
+- Aggregate recorded output token/s in the menu bar, with per-chat and subagent
+  detail inside Recent Tasks. The fixed 30-second estimate is not live model
+  decoding speed or guaranteed coverage of every chat/device. See [the data contract](docs/TOKEN_SPEED.md).
+- Selected remaining quota and speed together in the menu bar, such as `78% · 24 token/s`.
+  Unknown quota displays `—%`; stale quota is marked `!`. Multiple quota buckets
+  remain available in the panel, with legacy response fallback.
 - Native Overview, Chats, Models, and Data Health pages; date/model filters,
   search, sorting, parent/child grouping, charts, and exact record inspectors.
 - Monday-at-midnight local weeks. Like-for-like comparisons exclude today from

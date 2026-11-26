@@ -3,6 +3,9 @@ import Foundation
 
 @MainActor
 public final class UsageStore: ObservableObject {
+    /// Independent publisher: the one-second speed tick must not invalidate
+    /// quota, historical-cost, or analytics views.
+    public let tokenSpeed: LiveTokenSpeedStore
     @Published private(set) var snapshot: UsageSnapshot
     @Published private(set) var isRefreshing = false
     @Published public private(set) var lastError: String?
@@ -35,6 +38,7 @@ public final class UsageStore: ObservableObject {
         defaults: UserDefaults = .standard
     ) {
         let selectedLanguage = language ?? AppLanguage.resolveAndPersist(defaults: defaults)
+        tokenSpeed = LiveTokenSpeedStore(previewOnly: previewOnly)
         self.defaults = defaults
         selectedQuotaID = defaults.string(forKey: "display.menuQuotaID") ?? ""
         client = CodexAppServerClient()
@@ -56,6 +60,7 @@ public final class UsageStore: ObservableObject {
         defaults: UserDefaults = .standard
     ) {
         let selectedLanguage = language ?? AppLanguage.resolveAndPersist(defaults: defaults)
+        tokenSpeed = LiveTokenSpeedStore(previewOnly: previewOnly)
         self.defaults = defaults
         selectedQuotaID = defaults.string(forKey: "display.menuQuotaID") ?? ""
         self.client = client
@@ -75,6 +80,18 @@ public final class UsageStore: ObservableObject {
     public var menuText: String {
         guard let menuPercent else { return "—" }
         return "\(menuPercent)%" + (sourceHealth[.limits]?.state == .stale ? " !" : "")
+    }
+
+    /// Quota changes at its normal refresh cadence; speed ticks never trigger
+    /// quota refreshes or republish the entire parent store.
+    public var menuQuotaPublisher: AnyPublisher<MenuQuotaSnapshot, Never> {
+        $snapshot.combineLatest($selectedQuotaID, $sourceHealth)
+            .map { snapshot, selectedQuotaID, health in
+                MenuQuotaSnapshot(snapshot: snapshot, selectedQuotaID: selectedQuotaID,
+                                  health: health[.limits])
+            }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
     var hasCurrentQuota: Bool {
@@ -215,6 +232,7 @@ public final class UsageStore: ObservableObject {
     public func shutdown() async {
         guard !isShuttingDown else { return }
         isShuttingDown = true
+        await tokenSpeed.stop()
         await client.shutdown()
     }
 

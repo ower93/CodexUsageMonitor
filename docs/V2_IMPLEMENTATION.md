@@ -1,15 +1,13 @@
 # Codex Usage Monitor 2.0 implementation and acceptance
 
-Status: **2.0.1 (10) installed locally at `/Applications/CodexUsageMonitor.app` on
-2026-11-03 (Asia/Shanghai). Authentication rejection now triggers one bounded
-app-server reconnect. All 107 tests / 24 suites passed; the installed app's
-runtime log confirms live quota, account and thread sources. Package signatures,
-SQLite integrity and all 2,779 pre-install frozen groups passed verification,
-including the 1,932 originally restored groups. The prior 100-test result and
-two-hour resource evidence are retained, not relabeled as new tests.
+Status: **2.0.1 (11) development source.** The menu bar combines remaining quota
+and recorded output token/s, with per-chat speed detail in Recent Tasks. This
+branch retains the bounded app-server authentication recovery from 2.0.1 (10).
+Only source and synthetic previews are included in this update; installation,
+notarization and a new binary release are not part of it.
 Physical sleep/wake, actual offline recovery and full external Data Health /
-VoiceOver acceptance remain open. No public release was made.**
-Updated 2026-11-03 (Asia/Shanghai). Branch: `codex/usage-monitor-2-0`.
+VoiceOver acceptance remain open.
+Updated 2026-11-26 (Asia/Shanghai). Branch: `codex/usage-monitor-2-0`.
 
 Current scope, clarified by the owner on 2026-10-06: continue iterating locally;
 public release is not required. The v2.0 objective is trustworthy local monitoring,
@@ -50,7 +48,7 @@ disruptive hardware-test scope.
 |---|---|---|---|
 | T1 | Loading/live/stale/unavailable/demo separated; empty startup | SourceHealth/UsageStore tests; empty and demo native renders | Local pass |
 | T2 | Independent limits/account/threads/cost status and freshness; null preserved | Partial-success and stale-source fixtures; separate opt-in live quota check | Local pass; not every live provider method guaranteed |
-| T3 | Multi-bucket limits, selected menu quota, legacy fallback | SourceHealth and decoder tests; settings render | Local pass |
+| T3 | Multi-bucket limits, selected menu quota, legacy fallback | SourceHealth and decoder tests; menu quota publisher tests | Local pass; menu displays selected remaining quota alongside speed |
 | T4 | Versioned model pricing including GPT-6 Sol/Luna and GPT-6.1 Sol | Official catalog checked 2026-10-06; exact-ID/snapshot/frozen-history tests | Local pass |
 | T5 | Resolve September child counter and rejected-increment audit | 11/11 child baselines and 3/3 root checkpoints recovered on in-memory copies; abnormal categories unpriced | Read-only audit pass; no production history rewritten |
 | T6 | Separate pricing coverage from ingestion health | Accounting/source tests and native Data Health render | Local pass |
@@ -65,6 +63,7 @@ disruptive hardware-test scope.
 | B2 | Notifications when available, polling recovery, backoff, sleep/wake/low-power behavior | Scheduler/race/notification tests; 20 simulated sleep/wake and 10 transport-failure recovery cycles; native file events; bounded authentication reconnect fixtures | Local pass; installed build 10 reads all three live sources; physical sleep/wake, actual network toggling and battery-device behavior pending |
 | B3 | Debounced incremental indexing and bounded cancellation | Identical-snapshot/ledger benchmark and historical-price invariants; normal-frequency resource run | Local pass: cold rebuild 60.9 s in matched benchmark and 58.9 s in packaged app; warm benchmark 0.6 s; two-hour soak passed with 475 samples |
 | B4 | Price catalog integrity, offline fallback, optional signed catalog updates | Signature/tamper/rollback/rate-version/offline-cache tests | Local pass; maintainer key not provisioned |
+| S1 | Combined remaining quota and output token/s; per-chat and child details | Synthetic session fixtures, independent source-state tests and bilingual native component AX | Local component coverage; external menu-bar traversal pending |
 | D1 | Compact screen-fitting menu panel, readable warnings, native table/chart accessibility | Chinese/English, light/dark, compact settings, empty UI, keyboard and chart tests | Partial: full VoiceOver/small-screen hardware coverage pending |
 | R1 | Optimized 2.0 app and reproducible local packaging | arm64 release build, nested signatures, resource audit, actual launch | 2.0.1 build 10 installed locally; live-source and frozen-history checks pass; broader daily-use/macOS 14/Intel validation deferred |
 | R2 | Developer ID signing, hardened runtime, notarization | Signature, accepted notary submission, stapler/Gatekeeper | Deferred by owner; not a local acceptance gate |
@@ -75,6 +74,24 @@ disruptive hardware-test scope.
 distribution readiness or exhaustive cross-version compatibility.
 
 ## Current evidence
+
+### 2026-11-26 source integration — 2.0.1 build 11
+
+- Combined quota/speed label, bounded local output-speed observation, and per-chat
+  detail are integrated on top of the previous 2.0.1 source, without removing the
+  quota-window picker or the authentication reconnect and partial-results fallback.
+- The speed indicator is a 30-second estimate from recorded local output events.
+  Speed ticks neither fetch account quota nor restart historical cost scans.
+  Quota and speed can each be unavailable or stale independently.
+- Launch at Login remains opt-in in Settings. Demo and temporary launches
+  cannot register it through the explicit local-installation flag.
+- The combined source passed **141 tests in 31 suites** via SwiftPM on Apple
+  silicon, including the existing authentication cases, combined menu formatting,
+  speed observation fixtures, and the opt-in bilingual native component AX
+  checks. Live account and resource audits were not rerun for this update.
+- Private acceptance logs, data, backups and live screenshots are not included
+  in this update. Prior resource, recovery and frozen-price evidence below is
+  historical; it has not been relabeled as testing this combined source build.
 
 ### 2026-11-03 authentication recovery and local replacement — build 10
 

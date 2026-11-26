@@ -7,16 +7,28 @@ protocol UsageRefreshTarget: AnyObject {
     func refreshAPICost() async
     func shutdown() async
     func setQuotaChangeHandler(_ handler: (@Sendable () -> Void)?)
+    func startRealtimeMonitoring()
+    func refreshRealtimeMonitoring() async
+    func setRealtimeSleeping(_ sleeping: Bool) async
+    func setRealtimeLowPower(_ enabled: Bool)
 }
 
 extension UsageRefreshTarget {
     var liveRefreshSucceeded: Bool { true }
     func setQuotaChangeHandler(_ handler: (@Sendable () -> Void)?) {}
+    func startRealtimeMonitoring() {}
+    func refreshRealtimeMonitoring() async {}
+    func setRealtimeSleeping(_ sleeping: Bool) async {}
+    func setRealtimeLowPower(_ enabled: Bool) {}
 }
 
 extension UsageStore: UsageRefreshTarget {
     var liveRefreshSucceeded: Bool { hasCurrentQuota }
     func setQuotaChangeHandler(_ handler: (@Sendable () -> Void)?) { clientQuotaChangeHandler(handler) }
+    func startRealtimeMonitoring() { tokenSpeed.start() }
+    func refreshRealtimeMonitoring() async { await tokenSpeed.refresh() }
+    func setRealtimeSleeping(_ sleeping: Bool) async { await tokenSpeed.setSleeping(sleeping) }
+    func setRealtimeLowPower(_ enabled: Bool) { tokenSpeed.setLowPower(enabled) }
 }
 
 enum RefreshPolicy {
@@ -64,6 +76,7 @@ public final class UsageRefreshCoordinator {
 
     public func start() {
         guard liveLoop == nil, costLoop == nil, suspensionDrain == nil, !isStopping, !isSleeping else { return }
+        target.startRealtimeMonitoring()
         target.setQuotaChangeHandler { [weak self] in Task { @MainActor in self?.quotaChanged() } }
         if watchFiles && fileWatcher == nil {
             fileWatcher = SessionChangeWatcher { [weak self] in Task { @MainActor in self?.sessionFilesChanged() } }
@@ -142,6 +155,7 @@ public final class UsageRefreshCoordinator {
 
     public func setLowPower(_ enabled: Bool) {
         isLowPower = enabled
+        target.setRealtimeLowPower(enabled)
         UsageTelemetry.lifecycle.info("Low power enabled=\(enabled, privacy: .public)")
     }
 
@@ -152,8 +166,10 @@ public final class UsageRefreshCoordinator {
         if sleeping {
             let tasks = cancelScheduledWork()
             let previous = suspensionDrain
+            let target = self.target
             let drain = Task {
                 await previous?.value
+                await target.setRealtimeSleeping(true)
                 for task in tasks { await task.value }
             }
             suspensionDrain = drain
@@ -164,6 +180,8 @@ public final class UsageRefreshCoordinator {
             // the new event-task handles because they carry a schedule epoch.
             await suspensionDrain?.value
             guard !isSleeping, !isStopping else { return }
+            await target.setRealtimeSleeping(false)
+            guard !isSleeping, !isStopping else { return }
             suspensionDrain = nil
             failures = 0
             start()
@@ -172,6 +190,8 @@ public final class UsageRefreshCoordinator {
 
     public func refreshNow(includeCost: Bool = true) async {
         guard !isStopping, !isSleeping else { return }
+        await target.refreshRealtimeMonitoring()
+        guard !isStopping, !isSleeping, !Task.isCancelled else { return }
         await refreshQuota()
         if includeCost && !Task.isCancelled { await target.refreshAPICost() }
     }

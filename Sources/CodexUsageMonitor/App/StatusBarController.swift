@@ -9,7 +9,7 @@ final class StatusBarController: NSObject {
     private let statusItem: NSStatusItem
     private var panelController: TransparentUsagePanelController!
     private var analyticsController: AnalyticsWindowController?
-    private var storeObserver: AnyCancellable?
+    private var speedObserver: AnyCancellable?
     private let updater: AppUpdateController
 
     init(store: UsageStore, refresh: @escaping () -> Void) {
@@ -29,15 +29,14 @@ final class StatusBarController: NSObject {
             }
         )
         configureStatusButton()
-        observeUsageChanges()
-        updateStatusButton()
+        observeTokenSpeed()
     }
 
     func tearDown() {
         panelController.tearDown()
         analyticsController?.close()
         analyticsController = nil
-        storeObserver?.cancel()
+        speedObserver?.cancel()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -54,23 +53,29 @@ final class StatusBarController: NSObject {
         button.target = self
         button.action = #selector(handleStatusItemAction)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.toolTip = store.language.appTitle
+        button.setAccessibilityIdentifier("tokenSpeed.menu")
     }
 
-    private func observeUsageChanges() {
-        storeObserver = store.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.updateStatusButton()
+    private func observeTokenSpeed() {
+        let isDemo = store.isDemo
+        speedObserver = store.tokenSpeed.$snapshot
+            .combineLatest(store.menuQuotaPublisher, store.$language.removeDuplicates())
+            .map { snapshot, quota, language in
+                UsageMenuPresentation(quota: quota, speed: snapshot, language: language, isDemo: isDemo)
             }
-        }
+            .removeDuplicates()
+            .sink { [weak self] presentation in
+                // Use the published values: @Published emits in willSet.
+                self?.applyStatusPresentation(presentation)
+            }
     }
 
-    private func updateStatusButton() {
-        statusItem.button?.title = " \(store.menuText)"
-        statusItem.button?.toolTip = store.language.appTitle
-        statusItem.button?.setAccessibilityLabel(
-            store.menuPercent.map { store.language.remainingAccessibilityLabel(percent: $0) } ?? store.statusText
-        )
+    private func applyStatusPresentation(_ presentation: UsageMenuPresentation) {
+        guard let button = statusItem.button else { return }
+        let title = " \(presentation.title)"
+        if button.title != title { button.title = title }
+        button.toolTip = presentation.tooltip
+        button.setAccessibilityLabel(presentation.accessibilityLabel)
     }
 
     @objc

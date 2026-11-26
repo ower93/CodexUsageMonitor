@@ -16,6 +16,17 @@ struct PreviewRendererTool {
         let language: AppLanguage = arguments.contains("--english") ? .english : .simplifiedChinese
         let dark = arguments.contains("--dark")
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if arguments.contains("--speeds") {
+            let size = NSSize(width: UsagePanelMetrics.width, height: 700)
+            let content = UsagePanelView.recentTasksPreview(language: language, tuning: .final)
+                .padding(16)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .background(dark ? Color(white: 0.12) : Color(red: 0.78, green: 0.84, blue: 0.92))
+                .environment(\.colorScheme, dark ? .dark : .light)
+            let png = try await UsagePreviewExport.render(content, size: size, dark: dark)
+            try png.write(to: URL(fileURLWithPath: outputPath), options: .atomic)
+            return
+        }
         if arguments.contains("--analytics") || arguments.contains("--share-card") || arguments.contains("--health") {
             let data: Data
             if arguments.contains("--health") {
@@ -30,7 +41,7 @@ struct PreviewRendererTool {
         }
         let store = UsageStore(autoRefresh: false, previewOnly: !arguments.contains("--empty"), language: language)
         let height: CGFloat = arguments.contains("--compact") ? 520
-            : (arguments.contains("--full") ? 900 : UsagePanelMetrics.height)
+            : (arguments.contains("--full") ? 960 : UsagePanelMetrics.height)
         store.panelMaximumHeight = height
         let tuning = GlassTuning.final
         let content = ZStack {

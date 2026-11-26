@@ -81,11 +81,14 @@ public struct UsagePanelView: View {
                 sourceWarnings([.limits, .account])
             }
             if showRecentTasks {
-                RecentTasksCard(tasks: store.snapshot.recentTasks.map { task in
-                    guard privacyMode && preferencesEnabled else { return task }
-                    return RecentTask(id: task.id, title: AnalyticsExport.privateChatName(task.id), time: task.time,
-                                      tokenText: task.tokenText, progress: task.progress)
-                }, language: store.language, tuning: tuning)
+                LiveRecentTasksCard(
+                    speed: store.tokenSpeed,
+                    tasks: store.snapshot.recentTasks,
+                    language: store.language,
+                    tuning: tuning,
+                    privacy: privacyMode && (preferencesEnabled || !store.isDemo),
+                    isDemo: store.isDemo
+                )
                 sourceWarnings([.threads])
             }
             if showAPICost {
@@ -167,6 +170,14 @@ public struct UsagePanelView: View {
         .onChange(of: displayedHeight) { _, newHeight in
             onHeightChange?(newHeight)
         }
+    }
+
+    /// Self-contained fixture for rendering and inspecting the card without
+    /// reading any live sessions or preferences.
+    public static func recentTasksPreview(language: AppLanguage, tuning: GlassTuning) -> some View {
+        RecentTasksContent(snapshot: .demo, tasks: UsageSnapshot.preview(language: language).recentTasks,
+                           language: language, tuning: tuning, privacy: false, isDemo: true,
+                           initiallyExpanded: true)
     }
 
     private func sourceWarnings(_ sources: [UsageSource]) -> some View {
@@ -449,85 +460,6 @@ private struct QuotaRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
-    }
-}
-
-private struct RecentTasksCard: View {
-    let tasks: [RecentTask]
-    let language: AppLanguage
-    let tuning: GlassTuning
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "list.bullet.rectangle")
-                    .font(.system(size: 15, weight: .semibold))
-                Text(language.recentTasks)
-                    .font(UsageDesign.font(15, weight: .bold, language: language))
-                Spacer()
-                Text(language.threadTotalTokens)
-                    .font(UsageDesign.font(11, language: language))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 13)
-            .padding(.bottom, 9)
-
-            if tasks.isEmpty {
-                Text(language.text("No chat data returned", "暂无聊天数据"))
-                    .font(UsageDesign.font(12, language: language)).foregroundStyle(.secondary).padding(14)
-            }
-
-            ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                RecentTaskRow(task: task, language: language)
-                if index < tasks.count - 1 {
-                    Divider()
-                        .opacity(0.30)
-                        .padding(.horizontal, 14)
-                }
-            }
-        }
-        .background(GlassCardBackground(tuning: tuning))
-    }
-}
-
-private struct RecentTaskRow: View {
-    let task: RecentTask
-    let language: AppLanguage
-
-    var body: some View {
-        VStack(spacing: 7) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(task.title)
-                        .font(UsageDesign.font(14, weight: .bold, language: language))
-                        .lineLimit(1)
-                    Text(task.time)
-                        .font(UsageDesign.font(10.5, language: language))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Text(task.tokenText)
-                    .font(UsageDesign.font(14.5, weight: .bold, language: language))
-                    .foregroundStyle(UsageDesign.blue)
-                    .monospacedDigit()
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.10))
-                    if task.progress > 0 {
-                        Rectangle()
-                            .fill(UsageDesign.blue.opacity(0.72))
-                            .frame(width: proxy.size.width * task.progress)
-                    }
-                }
-            }
-            .frame(height: 2.5)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 }
 

@@ -65,6 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator.start()
         }
         if CommandLine.arguments.contains("--analytics") { statusBarController?.openAnalytics() }
+        if LaunchAtLoginRequest.shouldEnable(arguments: CommandLine.arguments,
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            bundlePath: Bundle.main.bundleURL.path, isDemo: store.isDemo) {
+            do {
+                let state = try LaunchAtLoginService.setEnabled(true)
+                lifecycle.info("Launch at login request completed: state=\(state.rawValue, privacy: .public)")
+            } catch {
+                lifecycle.error("Launch at login request failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

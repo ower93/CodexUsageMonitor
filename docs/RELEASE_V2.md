@@ -1,8 +1,8 @@
 # 2.0 release procedure / 发布验收
 
-Status 2026-11-03: **locally installed development build**, version 2.0.1, build 10.
-Source publication is separate from binary distribution. The local app is ad-hoc
-signed; no new public binary release or notarization is claimed.
+Status 2026-11-26: **development source**, version 2.0.1, build 11.
+Source publication is separate from installation or binary distribution.
+Default builds are ad-hoc signed; no new binary release or notarization is claimed.
 Local acceptance and the owner's deferred hardware checks are tracked in
 `V2_IMPLEMENTATION.md`; distribution prerequisites below are not local-install gates.
 

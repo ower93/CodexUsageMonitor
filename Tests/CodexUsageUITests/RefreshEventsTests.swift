@@ -35,9 +35,12 @@ struct RefreshEventsTests {
         let coordinator = UsageRefreshCoordinator(target: target, liveRefreshInterval: .seconds(60), costRefreshInterval: .seconds(900),
             eventDelay: .milliseconds(10), costEventDelay: .milliseconds(10))
         coordinator.start()
-        try await Task.sleep(for: .milliseconds(20))
+        // Native AX/layout tests may occupy the main actor for more than a
+        // few milliseconds. Await the observable milestone rather than
+        // assuming a 20 ms sleep guarantees the initial loops have run.
+        try await waitForRefreshes(target, count: 1)
         for _ in 0..<100 { coordinator.quotaChanged(); coordinator.sessionFilesChanged() }
-        try await Task.sleep(for: .milliseconds(40))
+        try await waitForRefreshes(target, count: 2)
         #expect(target.liveCount == 2)
         #expect(target.costCount == 2)
         await coordinator.setSleeping(true)
@@ -47,7 +50,7 @@ struct RefreshEventsTests {
         #expect(target.liveCount == 2)
         #expect(target.costCount == 2)
         await coordinator.setSleeping(false)
-        try await Task.sleep(for: .milliseconds(30))
+        try await waitForRefreshes(target, count: 3)
         #expect(target.liveCount == 3)
         #expect(target.costCount == 3)
         coordinator.quotaChanged(); coordinator.sessionFilesChanged()
@@ -55,6 +58,16 @@ struct RefreshEventsTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(target.liveCount == 3)
         #expect(target.costCount == 3)
+    }
+
+    @MainActor private func waitForRefreshes(_ target: EventTarget, count: Int) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while (target.liveCount < count || target.costCount < count), clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(target.liveCount == count)
+        #expect(target.costCount == count)
     }
 
     @Test
