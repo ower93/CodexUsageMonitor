@@ -73,12 +73,26 @@ struct AnalyticsDatabase: Sendable {
     }
 
     func read(startDay: String? = nil, endDay: String? = nil, model: String? = nil) throws -> AnalyticsData {
+        try load(startDay: startDay, endDay: endDay, model: model, knownFingerprint: nil) ?? AnalyticsData()
+    }
+
+    /// nil means the caller already has this exact snapshot, including titles.
+    func readIfChanged(since fingerprint: String?) throws -> AnalyticsData? {
+        try load(startDay: nil, endDay: nil, model: nil, knownFingerprint: fingerprint)
+    }
+
+    private func load(startDay: String?, endDay: String?, model: String?, knownFingerprint: String?) throws -> AnalyticsData? {
         guard FileManager.default.fileExists(atPath: url.path) else { return AnalyticsData() }
         let connection = try SQLiteConnection(url: url, readOnly: true)
         try Self.validateSchema(connection)
         // Keep records and metadata from one committed import during a scan.
         try connection.executeScript("BEGIN;")
         defer { try? connection.executeScript("ROLLBACK;") }
+        let fingerprint = try connection.query("SELECT value FROM metadata WHERE key='fingerprint'") {
+            SQLiteConnection.text($0, 0)
+        }.first ?? nil
+        if let knownFingerprint, knownFingerprint == fingerprint { return nil }
+        let decoder = JSONDecoder()
         var conditions = [String]()
         var values = [SQLiteConnection.Value]()
         if let startDay { conditions.append("usage_day >= ?"); values.append(.text(startDay)) }
@@ -86,7 +100,7 @@ struct AnalyticsDatabase: Sendable {
         if let model { conditions.append("model = ?"); values.append(.text(model)) }
         let filter = conditions.isEmpty ? "" : " WHERE " + conditions.joined(separator: " AND ")
         let records = try connection.query("SELECT id, payload FROM records" + filter + " ORDER BY usage_day, id", values: values) { statement in
-            AnalyticsRecord(id: sqlite3_column_int64(statement, 0), value: try JSONDecoder().decode(
+            AnalyticsRecord(id: sqlite3_column_int64(statement, 0), value: try decoder.decode(
                 APICostLedger.Record.self, from: SQLiteConnection.data(statement, 1)))
         }
         let sessions = try connection.query("SELECT id, parent_id, title FROM sessions") { statement in
@@ -95,7 +109,8 @@ struct AnalyticsDatabase: Sendable {
         }
         let imported = try connection.query("SELECT value FROM metadata WHERE key='importedAt'") { SQLiteConnection.text($0, 0) }.first ?? nil
         return AnalyticsData(records: records, sessions: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }),
-                             importedAt: imported.flatMap(Double.init).map(Date.init(timeIntervalSince1970:)))
+                             importedAt: imported.flatMap(Double.init).map(Date.init(timeIntervalSince1970:)),
+                             fingerprint: conditions.isEmpty ? fingerprint : nil)
     }
 
     private static func validateSchema(_ connection: SQLiteConnection) throws {

@@ -60,25 +60,43 @@ struct AnalyticsResult: Sendable {
 enum AnalyticsEngine {
     static func summarize(_ data: AnalyticsData, filter: AnalyticsFilter, now: Date = Date(), calendar: Calendar = .current) -> AnalyticsResult {
         let range = filter.range(now: now, calendar: calendar)
-        let base = data.records.filter { row in
-            let record = row.value
-            guard filter.model.isEmpty || record.model == filter.model else { return false }
-            let root = data.rootID(for: record.sessionID)
-            guard filter.familyID == nil || filter.familyID == root else { return false }
-            let query = filter.search.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !query.isEmpty else { return true }
-            return [record.sessionID, data.sessions[record.sessionID]?.title ?? "", data.sessions[root]?.title ?? ""]
-                .contains { $0.localizedCaseInsensitiveContains(query) }
-        }
-        let records = base.filter { range.contains($0.value.usageDay) }
+        let comparison = comparisonRanges(filter: filter, now: now, calendar: calendar)
+        let query = filter.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Family resolution and localized substring matching depend on the
+        // session, never the day or model. Resolve only sessions in scope.
+        var destinations: [String: String] = [:]
+        var excluded = Set<String>()
+        var records = [AnalyticsRecord]()
+        var current = AnalyticsTotals(), previous = AnalyticsTotals()
         var totals = AnalyticsTotals()
         var days: [String: AnalyticsTotals] = [:]
         var chats: [String: AnalyticsTotals] = [:]
         var members: [String: Set<String>] = [:]
         var models: [String: AnalyticsTotals] = [:]
-        for row in records {
+        for row in data.records {
             let r = row.value
-            let chat = filter.groupChildren ? data.rootID(for: r.sessionID) : r.sessionID
+            guard filter.model.isEmpty || r.model == filter.model else { continue }
+            let included = range.contains(r.usageDay)
+            guard included || comparison?.prior.contains(r.usageDay) == true else { continue }
+            let chat: String
+            if let cached = destinations[r.sessionID] {
+                chat = cached
+            } else {
+                guard !excluded.contains(r.sessionID) else { continue }
+                let root = data.rootID(for: r.sessionID)
+                guard (filter.familyID == nil || filter.familyID == root),
+                      query.isEmpty || r.sessionID.localizedCaseInsensitiveContains(query) ||
+                        data.sessions[r.sessionID]?.title.localizedCaseInsensitiveContains(query) == true ||
+                        data.sessions[root]?.title.localizedCaseInsensitiveContains(query) == true else {
+                    excluded.insert(r.sessionID)
+                    continue
+                }
+                chat = filter.groupChildren ? root : r.sessionID
+                destinations[r.sessionID] = chat
+            }
+            guard included else { previous.include(r); continue }
+            if comparison?.current.contains(r.usageDay) == true { current.include(r) }
+            records.append(row)
             totals.include(r)
             days[r.usageDay, default: AnalyticsTotals()].include(r)
             chats[chat, default: AnalyticsTotals()].include(r)
@@ -103,7 +121,9 @@ enum AnalyticsEngine {
             days: days.keys.sorted().map { AnalyticsDay(id: $0, totals: days[$0]!) }, chats: chatRows,
             models: models.map { AnalyticsModel(id: $0.key, totals: $0.value) }.sorted {
                 $0.totals.usd == $1.totals.usd ? $0.id < $1.id : $0.totals.usd > $1.totals.usd
-            }, range: range, comparison: comparison(records: base, filter: filter, now: now, calendar: calendar))
+            }, range: range, comparison: comparison.map {
+                AnalyticsComparison(current: current, previous: previous, completedDays: $0.count)
+            })
     }
 
     static func title(for id: String, in data: AnalyticsData) -> String {
@@ -111,7 +131,8 @@ enum AnalyticsEngine {
         return value.isEmpty ? "Chat \(id.prefix(8))" : value
     }
 
-    private static func comparison(records: [AnalyticsRecord], filter: AnalyticsFilter, now: Date, calendar: Calendar) -> AnalyticsComparison? {
+    private static func comparisonRanges(filter: AnalyticsFilter, now: Date, calendar: Calendar)
+        -> (current: AnalyticsDayRange, prior: AnalyticsDayRange, count: Int)? {
         // Legacy records are daily buckets, not timestamped API calls. Comparing
         // today's partial bucket with a complete previous day would be false.
         // This-week comparisons therefore use equally many *completed* days.
@@ -124,11 +145,6 @@ enum AnalyticsEngine {
               let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return nil }
         let currentRange = AnalyticsDayRange(start: AnalyticsFilter.day(monday, calendar), end: AnalyticsFilter.day(yesterday, calendar))
         let priorRange = AnalyticsDayRange(start: AnalyticsFilter.day(previousMonday, calendar), end: AnalyticsFilter.day(previousEnd, calendar))
-        var current = AnalyticsTotals(), previous = AnalyticsTotals()
-        for record in records {
-            if currentRange.contains(record.value.usageDay) { current.include(record.value) }
-            if priorRange.contains(record.value.usageDay) { previous.include(record.value) }
-        }
-        return AnalyticsComparison(current: current, previous: previous, completedDays: count)
+        return (currentRange, priorRange, count)
     }
 }

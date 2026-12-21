@@ -72,7 +72,8 @@ enum SessionAPICostEstimator {
 
             for url in allFiles {
                 try Task.checkCancellation()
-                let previous = savedIndex.entries[SessionFileIndex.key(for: url)]
+                let path = SessionFileIndex.key(for: url)
+                let previous = savedIndex.entries[path]
                 guard let inspection = SessionFileIndexInspector.inspect(
                     url,
                     previousEntry: previous
@@ -93,6 +94,7 @@ enum SessionAPICostEstimator {
                     )
                 }
                 observations.append(IndexedSessionObservation(
+                    path: path,
                     inspection: inspection,
                     descriptor: descriptor,
                     state: state,
@@ -266,9 +268,7 @@ enum SessionAPICostEstimator {
             }
 
             var nextIndex = savedIndex
-            let livePaths = Set(observations.map {
-                SessionFileIndex.key(for: $0.inspection.url)
-            })
+            let livePaths = Set(observations.lazy.map(\.path))
             let removedPaths = Set(nextIndex.entries.keys).subtracting(livePaths)
             if !removedPaths.isEmpty {
                 for path in removedPaths {
@@ -278,7 +278,7 @@ enum SessionAPICostEstimator {
             }
 
             for observation in observations {
-                let path = SessionFileIndex.key(for: observation.inspection.url)
+                let path = observation.path
                 if observation.inspection.change == .unchanged,
                    var entry = savedIndex.entries[path] {
                     let oldEntry = entry
@@ -328,8 +328,8 @@ enum SessionAPICostEstimator {
                 try? indexStore.save(nextIndex)
             }
             health.indexedFiles = nextIndex.entries.count
-            health.unchangedFiles = observations.filter { $0.inspection.change == .unchanged }.count
-            health.filesWithUsage = nextIndex.entries.values.filter { $0.summary != nil }.count
+            health.unchangedFiles = observations.lazy.filter { $0.inspection.change == .unchanged }.count
+            health.filesWithUsage = nextIndex.entries.values.lazy.filter { $0.summary != nil }.count
             for entry in nextIndex.entries.values {
                 for code in entry.issueCodes ?? [] { health.record(code, sessionID: entry.sessionID) }
                 if entry.parentSessionID != nil && entry.inheritedBaseline == nil {
@@ -541,6 +541,7 @@ private extension SessionTokenSummary {
 }
 
 private struct IndexedSessionObservation {
+    let path: String
     let inspection: SessionFileIndexInspection
     let descriptor: SessionFileDescriptor
     var state: SessionLogCursorState?

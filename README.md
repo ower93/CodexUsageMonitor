@@ -1,13 +1,14 @@
 <p align="center"><img src="Assets/AppIcon.png" width="140" alt="Codex Usage Monitor icon"></p>
 
-# Codex Usage Monitor 2.0.1
+# Codex Usage Monitor 3.0
 
 [中文](#中文) · [English](#english)
 
-**Development source — no new binary release.** This branch is 2.0.1 (11).
-The default local build is ad-hoc signed. Developer ID, notarization, and a signed old-to-new
-update test remain release gates. Existing [GitHub releases](https://github.com/ower93/CodexUsageMonitor/releases)
-may contain an older version; check its version and release notes.
+**3.0（构建 12）· macOS 14+** · 本分支提供源码和本机构建说明，未发布经 Apple 公证的 3.0 下载包。
+
+**3.0 (build 12) · macOS 14+** · [Build from source](#build-and-verify) for local use.
+The default build is ad-hoc signed. [GitHub releases](https://github.com/ower93/CodexUsageMonitor/releases)
+may contain older versions; there is no notarized 3.0 download here.
 
 ## 中文
 
@@ -15,14 +16,17 @@ may contain an older version; check its version and release notes.
 「哪个聊天、哪种模型、哪一天」贡献了多少本机 token 和 API 等值估算。
 这不是网页，也不是实际账单或已经证实的订阅节省。
 
-<p><img src="outputs/CodexUsageMonitor-preview.png" width="330" alt="中文扩展菜单面板，演示数据"></p>
+<p><img src="outputs/CodexUsageMonitor-preview.png" width="350" alt="中文菜单：剩余额度环、聊天输出速度和本机 API 费用估算，演示数据"></p>
 <p><img src="outputs/CodexUsageMonitor-analytics-zh.png" width="1000" alt="中文分析窗口，演示数据"></p>
 
-截图由实际原生视图和虚构数据生成，不包含真实聊天。上图为展示所有卡片而加高的预览；
-菜单面板在较小屏幕上滚动，底部分析入口保持可见。
+截图由原生界面和虚构数据生成，不包含真实聊天。菜单面板自动适应内容高度，小屏幕可滚动。
 速度的口径与验收边界见[速度监测说明](docs/TOKEN_SPEED.md)和[验收记录](docs/V2_IMPLEMENTATION.md)。
 
-### 2.0 的重点
+### 3.0 的重点
+
+- **一眼看额度：** 圆环显示各时段的剩余额度，悬停查看准确重置时间。展开活跃聊天可查看子任务。
+- **从趋势追到明细：** 在费用和 token 之间切换，点选一天，查看当天的聊天和模型排名，再进入冻结单价明细。
+- **减少重复工作：** 未变化的分析数据不重复解码，汇总结果随数据、筛选和日期更新。关闭窗口后释放对应视图。
 
 - **可信状态：** 额度、账户 token、最近聊天、本机费用分别记录新鲜度。
   连接中、实时、旧数据、不可用和演示模式明确区分；缺失数字显示「—」，不冒充 0。
@@ -73,16 +77,20 @@ remaining quota and locally recorded output token/s together, then explore which
 chats, models, and recorded days contributed to locally observed tokens and
 estimated API-equivalent value.
 
-<p><img src="outputs/CodexUsageMonitor-preview-en.png" width="330" alt="Expanded English panel using demo data"></p>
+<p><img src="outputs/CodexUsageMonitor-preview-en.png" width="350" alt="English menu in dark mode showing remaining quota, output rate and local cost estimates with demo data"></p>
 <p><img src="outputs/CodexUsageMonitor-analytics-en.png" width="1000" alt="Native English analytics using synthetic data"></p>
 
-Previews use synthetic data, not real chats. The expanded menu shows all cards;
-the real menu scrolls to fit the available screen.
+Previews use synthetic data, not real chats. The menu adjusts to the visible
+cards and scrolls on smaller screens.
 See [the speed contract](docs/TOKEN_SPEED.md) and
 [acceptance evidence](docs/V2_IMPLEMENTATION.md) for scope and limitations.
 
 ### What changed
 
+- Hover over a quota dial for its reset time. Expand an active chat to inspect its subagents.
+- Switch between cost and tokens, select a day and follow the rankings to individual chats and frozen prices.
+- Unchanged analytics snapshots skip decoding. Summaries are reused until data,
+  filters or the local day change. Closed windows release their views.
 - Independent loading/live/stale/unavailable/demo states and source freshness.
   Missing is not zero.
 - Aggregate recorded output token/s in the menu bar, with per-chat and subagent
@@ -178,10 +186,10 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled Sparkle licens
 
 ```bash
 xcrun swift build --scratch-path /tmp/CodexUsageMonitor-build --product PreviewRendererTool
-/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-preview.png --full
-/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-preview-en.png --full --english
+/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-preview.png
+/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-preview-en.png --english --dark
 /tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-analytics-zh.png --analytics
-/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-analytics-en.png --analytics --english
+/tmp/CodexUsageMonitor-build/debug/PreviewRendererTool outputs/CodexUsageMonitor-analytics-en.png --analytics --english --dark
 ```
 
 Also: `--dark`, `--compact`, `--settings`, `--empty`, `--share-card`.

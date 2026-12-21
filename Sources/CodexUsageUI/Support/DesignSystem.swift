@@ -2,112 +2,90 @@ import AppKit
 import SwiftUI
 
 public enum UsagePanelMetrics {
-    public static let width: CGFloat = 370
-    public static let height: CGFloat = 776
-    public static let settingsMinimumHeight: CGFloat = 530
+    public static let width: CGFloat = 392
+    public static let height: CGFloat = 634
+    public static let settingsMinimumHeight: CGFloat = 470
 
-    public static func preferredHeight(
-        showUsageSummary: Bool,
-        showRecentTasks: Bool,
-        showAPICost: Bool
-    ) -> CGFloat {
-        var result: CGFloat = 135
-        if showUsageSummary {
-            result += 271
-        }
-        if showRecentTasks {
-            result += 223
-        }
-        if showAPICost {
-            result += 147
-        }
-        return result
+    public static func preferredHeight(showUsageSummary: Bool, showRecentTasks: Bool, showAPICost: Bool) -> CGFloat {
+        // Initial estimate only. The content reports its natural height after layout.
+        122 + (showUsageSummary ? 245 : 0) + (showRecentTasks ? 162 : 0) + (showAPICost ? 105 : 0)
     }
 }
 
 enum UsageDesign {
-    static let blue = Color(red: 0.0, green: 0.43, blue: 0.94)
-    static let green = Color(red: 0.05, green: 0.72, blue: 0.34)
+    static let blue = Color.blue
+    static let green = Color.green
+    private static let hasYaHei = NSFont(name: "MicrosoftYaHei", size: 13) != nil
 
-    static func font(
-        _ size: CGFloat,
-        weight: Font.Weight = .regular,
-        language: AppLanguage = .simplifiedChinese
-    ) -> Font {
-        if language == .english {
-            return .system(size: size, weight: .regular, design: .rounded)
-        }
-        if NSFont(name: "MicrosoftYaHei", size: size) != nil { return .custom("MicrosoftYaHei", size: size) }
-        let fontName = weight == .regular
-            ? "STHeitiSC-Light"
-            : "STHeitiSC-Medium"
-        return .custom(fontName, size: size)
+    static func font(_ size: CGFloat, weight: Font.Weight = .regular, language: AppLanguage = .simplifiedChinese) -> Font {
+        if language == .english { return .system(size: size, design: .rounded) }
+        if hasYaHei { return .custom("MicrosoftYaHei", size: size) }
+        return .system(size: size, weight: weight)
+    }
+
+    static func number(_ size: CGFloat) -> Font {
+        .system(size: size, design: .rounded).monospacedDigit()
     }
 }
 
+extension View {
+    func rolling(_ value: String) -> some View {
+        modifier(RollingValue(value: value))
+    }
+
+    @ViewBuilder func panelButton() -> some View {
+        if #available(macOS 26, *) {
+            self.foregroundStyle(.primary).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+        } else {
+            self.buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+        }
+    }
+}
+
+private struct RollingValue: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: String
+    func body(content: Content) -> some View {
+        content.contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: value)
+    }
+}
+
+/// The panel owns the single behind-window blur. Interior surfaces only blend
+/// color and a hairline, avoiding separate backdrop filters for every card.
 struct GlassCardBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let tuning: GlassTuning
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(.ultraThinMaterial)
-            .opacity(tuning.cardMaterialPercent / 100)
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(
-                        Color.white.opacity(
-                            tuning.cardWhiteLayerPercent / 100 * (colorScheme == .dark ? 0.43 : 1)
-                        )
-                    )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(
-                                    (colorScheme == .dark ? 0.18 : 0.32)
-                                        * tuning.cardBorderPercent / 100
-                                ),
-                                Color.white.opacity(0.05 * tuning.cardBorderPercent / 100),
-                                Color.black.opacity(
-                                    (colorScheme == .dark ? 0.16 : 0.07)
-                                        * tuning.cardBorderPercent / 100
-                                )
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.7
-                    )
-            }
-            .shadow(color: Color.black.opacity(0.07), radius: 5, y: 2)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let dark = scheme == .dark
+        shape.fill(.white.opacity(tuning.cardWhiteLayerPercent / 100 * (dark ? 0.17 : 1)))
+            .overlay(shape.strokeBorder(
+                contrast == .increased ? Color.primary.opacity(0.5) :
+                    Color.white.opacity(tuning.cardBorderPercent / 100 * (dark ? 0.09 : 0.56)),
+                lineWidth: contrast == .increased ? 1 : 0.7))
     }
 }
 
 struct BalancedPanelTint: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     let tuning: GlassTuning
 
     var body: some View {
+        let dark = scheme == .dark
+        let solid = opaque || contrast == .increased
         ZStack {
-            (colorScheme == .dark ? Color.black : Color.white)
-                .opacity(
-                    tuning.panelTintPercent / 100 * (colorScheme == .dark ? 1.5 : 1)
-                )
-            LinearGradient(
-                colors: [
-                    UsageDesign.blue.opacity(0.03 * tuning.panelGradientPercent / 100),
-                    Color.clear,
-                    Color.black.opacity(
-                        (colorScheme == .dark ? 0.07 : 0.04)
-                            * tuning.panelGradientPercent / 100
-                    )
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            (dark ? Color(white: 0.09) : Color(white: 0.965))
+                .opacity(solid ? 1 : min(1, tuning.panelTintPercent / 100 + (dark ? 0.32 : 0.23)))
+            if !solid {
+                LinearGradient(colors: [.blue.opacity(0.105), .clear, .mint.opacity(0.045)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .opacity(tuning.panelGradientPercent / 100)
+            }
         }
     }
 }

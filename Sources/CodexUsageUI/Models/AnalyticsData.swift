@@ -15,8 +15,11 @@ struct AnalyticsData: Sendable {
     var records: [AnalyticsRecord] = []
     var sessions: [String: AnalyticsSession] = [:]
     var importedAt: Date?
+    // Only a complete projection may be reused on the next refresh.
+    var fingerprint: String?
 
     func rootID(for sessionID: String) -> String {
+        guard sessions[sessionID]?.parentID != nil else { return sessionID }
         var current = sessionID
         var path = [sessionID]
         var seen: Set<String> = [sessionID]

@@ -24,17 +24,18 @@ struct AnalyticsHealthView: View {
     // Kept independently hostable for component accessibility tests. The
     // production window still uses the native scroll container above.
     private var content: some View {
-            VStack(alignment: .leading, spacing: 22) {
-                Text(language.text("Know what the numbers cover", "了解数字的覆盖范围"))
+            let issues = Dictionary(grouping: usage.costHealth.issues, by: \.code)
+            return VStack(alignment: .leading, spacing: 16) {
+                Text(language.text("Data health", "数据状态"))
                     .font(UsageDesign.font(22, language: language))
                     .accessibilityAddTraits(.isHeader)
-                GroupBox(language.text("Source freshness", "来源与新鲜度")) {
+                healthSection(language.text("Sources", "数据来源"), symbol: "arrow.triangle.2.circlepath") {
                     VStack(spacing: 12) {
                         ForEach(UsageSource.allCases, id: \.self) { source in
                             let health = usage.sourceHealth[source] ?? .loading
                             HStack(alignment: .top) {
-                                Image(systemName: health.state == .live ? "checkmark.circle" : "exclamationmark.circle")
-                                    .foregroundStyle(health.state == .live ? Color.green : Color.orange)
+                                Image(systemName: health.state == .live ? "checkmark.circle.fill" : health.state == .demo ? "play.circle" : health.state == .loading ? "clock" : "exclamationmark.circle")
+                                    .foregroundStyle(health.state == .live ? Color.green : health.state == .demo || health.state == .loading ? Color.blue : Color.orange)
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(source.title(language) + " · " + health.title(language))
@@ -53,28 +54,28 @@ struct AnalyticsHealthView: View {
                             .accessibilityValue(sourceValue(health))
                             .accessibilityIdentifier("health.source.\(source.rawValue)")
                         }
-                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                GroupBox(language.text("Local ingestion — separate from pricing coverage", "本机采集情况 — 与计价覆盖率不同")) {
+                healthSection(language.text("Local index", "本机索引"), symbol: "externaldrive") {
                     VStack(alignment: .leading, spacing: 9) {
                         metric(language.text("Files discovered / indexed", "发现 / 已索引文件"), value: "\(usage.costHealth.discoveredFiles) / \(usage.costHealth.indexedFiles)", id: "files")
                         metric(language.text("Unchanged files skipped", "跳过未变化文件"), value: "\(usage.costHealth.unchangedFiles)", id: "unchanged")
                         metric(language.text("Files with usage counters", "含用量计数的文件"), value: "\(usage.costHealth.filesWithUsage)", id: "usageFiles")
                         metric(language.text("Data issues", "数据问题"), value: "\(usage.costHealth.issues.count)", id: "issues")
-                        ForEach(Array(Dictionary(grouping: usage.costHealth.issues, by: \.code).keys).sorted(), id: \.self) { code in
+                        ForEach(issues.keys.sorted(), id: \.self) { code in
                             HStack {
                                 Text(CostIngestionHealth.description(code, language: language)).help(code).textSelection(.enabled)
                                 Spacer()
-                                Text("\(usage.costHealth.issues.filter { $0.code == code }.count)")
+                                Text("\(issues[code]?.count ?? 0)")
                             }.font(.system(size: 11)).foregroundStyle(.orange)
                             .accessibilityElement(children: .combine)
                         }
                         Text(language.text("A high priced-token share does not mean every log was ingested. Missing, inconsistent and unpriced data are shown separately.",
                                            "计价覆盖率高，不代表所有日志都被采集。缺失、分类异常和未计价记录分别显示。"))
                             .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                GroupBox(language.text("Connection & pricing diagnostics", "连接与价格诊断")) {
+                healthSection(language.text("Connection & pricing", "连接与价格"), symbol: "slider.horizontal.3") {
                     VStack(alignment: .leading, spacing: 9) {
                         metric("CODEX_HOME", value: privacy ? language.text("Hidden", "已隐藏") : CodexEnvironment.home().path, id: "home")
                         metric(language.text("Catalog verified", "价格核实日期"), value: PricingCatalogStore.shared.catalog?.verifiedAt ?? "—", id: "catalogDate")
@@ -99,12 +100,20 @@ struct AnalyticsHealthView: View {
                             Text(language.text("Turn off privacy mode to inspect or edit local paths.", "关闭隐私模式后可查看或编辑本机路径。"))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
-                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Text(language.text("Account quota and account token activity are reported by Codex. USD estimates use only locally available records and frozen standard API prices; they are neither subscription charges nor proven savings. Deleted or unavailable history may be missing. No prompts or credentials are exported.",
                                    "账户额度与账户 token 活动由 Codex 报告。美元估算只覆盖本机可用记录，使用冻结的标准 API 价格；不是订阅账单或已证实的节省金额。已删除或不可用的历史可能缺失。导出不包含提示词和凭据。"))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }.padding(22)
+    }
+
+    private func healthSection(_ title: String, symbol: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: symbol).font(UsageDesign.font(15, weight: .medium, language: language))
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }.analyticsSurface()
     }
 
     private func metric(_ title: String, value: String, id: String) -> some View {

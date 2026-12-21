@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lifecycleObserver = UsageLifecycleObserver(coordinator: coordinator)
             coordinator.start()
         }
+        if inspectableDemo, CommandLine.arguments.contains("--qa-panel") { statusBarController?.presentDemoPanel() }
         if CommandLine.arguments.contains("--analytics") { statusBarController?.openAnalytics() }
         if LaunchAtLoginRequest.shouldEnable(arguments: CommandLine.arguments,
             bundleIdentifier: Bundle.main.bundleIdentifier,

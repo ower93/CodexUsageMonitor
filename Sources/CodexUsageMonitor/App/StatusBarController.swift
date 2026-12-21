@@ -32,6 +32,10 @@ final class StatusBarController: NSObject {
         observeTokenSpeed()
     }
 
+    func presentDemoPanel() {
+        if store.isDemo { panelController.toggle() }
+    }
+
     func tearDown() {
         panelController.tearDown()
         analyticsController?.close()

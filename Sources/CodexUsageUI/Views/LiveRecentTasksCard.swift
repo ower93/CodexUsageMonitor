@@ -39,101 +39,83 @@ struct RecentTasksContent: View {
         return tasks.filter { !liveThreadIDs.contains($0.id) }
     }
 
+    @State private var showHistory = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Label(language.recentTasks, systemImage: "list.bullet.rectangle")
-                    .font(UsageDesign.font(15, weight: .bold, language: language))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 3)
-                let active = snapshot.groups.filter { $0.status == .active }.count
-                if active > 0 {
-                    Text(language.text(active == 1 ? "1 active chat" : "\(active) active chats", "\(active) 个活跃聊天"))
-                        .font(UsageDesign.font(10.5, language: language))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .accessibilityIdentifier("tokenSpeed.activeChats")
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 13)
-            .padding(.bottom, 9)
-
-            VStack(alignment: .leading, spacing: 7) {
-                speedSummary
-                // Use the existing bounded panel scroll view, with no nested
-                // scroller competing for wheel or keyboard input.
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(snapshot.groups) { group in
-                        TokenSpeedDisclosure(row: group, language: language, privacy: privacy,
-                                             isDemo: isDemo, depth: 0, initiallyExpanded: initiallyExpanded)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 10)
-
-            let recent = recentChats
-            if !recent.isEmpty || tasks.isEmpty {
-                Divider().opacity(0.32).padding(.horizontal, 14)
-                HStack {
-                    Text(language.text("Recent chats", "最近聊天"))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if !recent.isEmpty { Text(language.threadTotalTokens) }
-                }
-                .font(UsageDesign.font(10.5, language: language))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                if recent.isEmpty {
-                    Text(language.text("No chat data returned", "暂无聊天数据"))
-                        .font(UsageDesign.font(12, language: language))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                } else {
-                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, task in
-                        RecentChatRow(task: task, language: language, privacy: privacy)
-                        if index < recent.count - 1 {
-                            Divider().opacity(0.30).padding(.horizontal, 14)
+        let recent = recentChats
+        let active = snapshot.groups.lazy.filter { $0.status == .active }.count
+        let presentation = TokenSpeedMenuPresentation(snapshot: snapshot, language: language, isDemo: isDemo)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Label(language.recentTasks, systemImage: "waveform")
+                            .font(UsageDesign.font(13.5, weight: .medium, language: language))
+                            .accessibilityAddTraits(.isHeader)
+                        if active > 0 {
+                            Text("\(active)").font(UsageDesign.number(10.5))
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(.mint.opacity(0.16), in: Capsule())
+                                .accessibilityLabel(language.text(active == 1 ? "1 active chat" : "\(active) active chats", "\(active) 个活跃聊天"))
+                                .accessibilityIdentifier("tokenSpeed.activeChats")
                         }
                     }
+                    Text(language.text("Local output · 30s avg.", "本机输出 · 30 秒均速"))
+                        .font(UsageDesign.font(11, language: language)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Text(presentation.title)
+                    .font(UsageDesign.number(20)).rolling(presentation.title)
+                    .foregroundStyle(TokenSpeedFormat.outputRate(for: snapshot) == nil ? Color.secondary : Color.primary)
+                    .lineLimit(1).minimumScaleFactor(0.72).help(presentation.tooltip)
+                    .accessibilityLabel(presentation.accessibilityLabel)
+                    .accessibilityIdentifier("tokenSpeed.summary")
+            }
+            if let note = TokenSpeedFormat.stateNote(snapshot, language: language), !note.isEmpty {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            if !snapshot.groups.isEmpty {
+                Divider()
+                ForEach(snapshot.groups) { group in
+                    TokenSpeedDisclosure(row: group, language: language, privacy: privacy, isDemo: isDemo,
+                                         depth: 0, initiallyExpanded: initiallyExpanded)
                 }
             }
+            if !recent.isEmpty {
+                if snapshot.groups.isEmpty {
+                    history(recent)
+                } else {
+                    DisclosureGroup(isExpanded: $showHistory) {
+                        history(recent)
+                    } label: {
+                        Text(language.text("Recent chats", "最近聊天") + " · \(recent.count)")
+                            .font(UsageDesign.font(11.5, language: language)).foregroundStyle(.secondary)
+                    }
+                }
+            } else if snapshot.groups.isEmpty {
+                Text(language.text("No recent chats", "暂无最近聊天")).font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .padding(.horizontal, 16).padding(.vertical, 13)
         .background(GlassCardBackground(tuning: tuning))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showHistory)
     }
 
-    private var speedSummary: some View {
-        let rate = TokenSpeedFormat.outputRate(for: snapshot)
-        let presentation = TokenSpeedMenuPresentation(snapshot: snapshot, language: language, isDemo: isDemo)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label(language.text("Local output est. · 30s", "本机输出估算 · 30 秒"), systemImage: "waveform")
-                    .font(UsageDesign.font(12, weight: .medium, language: language))
-                Spacer(minLength: 3)
-                Text(presentation.title)
-                    .font(UsageDesign.font(15, weight: .medium, language: language))
-                    .monospacedDigit()
-                    .foregroundStyle(rate == nil ? Color.secondary : Color.primary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+    private func history(_ recent: [RecentTask]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(recent) { task in
+                HStack(spacing: 8) {
+                    Text(task.time).font(.caption).foregroundStyle(.secondary)
+                    Text(privacy ? TokenSpeedFormat.privateTitle(task.id, language: language) : task.title)
+                        .font(UsageDesign.font(12, language: language)).lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text(task.tokenText).font(UsageDesign.number(12)).fixedSize()
+                        .help(language.threadTotalTokens)
+                }
+                .accessibilityElement(children: .combine)
             }
-            let note = [isDemo ? language.text("Demo data", "演示数据") : nil,
-                        TokenSpeedFormat.stateNote(snapshot, language: language)].compactMap { $0 }.joined(separator: " · ")
-            if !note.isEmpty {
-                Text(note)
-                    .font(UsageDesign.font(10.5, language: language))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .help(presentation.tooltip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(presentation.accessibilityLabel)
-        .accessibilityIdentifier("tokenSpeed.summary")
+        }.padding(.vertical, 3)
     }
 }
 
@@ -143,6 +125,7 @@ private struct TokenSpeedDisclosure: View {
     let privacy: Bool
     let isDemo: Bool
     let depth: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: Bool
 
     init(row: TokenSpeedRow, language: AppLanguage, privacy: Bool, isDemo: Bool,
@@ -180,6 +163,7 @@ private struct TokenSpeedDisclosure: View {
             rowLabel
                 .accessibilityIdentifier("tokenSpeed.\(depth == 0 ? "root" : "child").\(key)")
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.23), value: expanded)
     }
 
     private var rowLabel: some View {
@@ -198,8 +182,8 @@ private struct TokenSpeedDisclosure: View {
             }
             Spacer(minLength: 3)
             Text(TokenSpeedFormat.rateText(rate, language: language))
-                .font(UsageDesign.font(12.5, language: language))
-                .monospacedDigit()
+                .font(UsageDesign.number(12.5))
+                .rolling(TokenSpeedFormat.rateText(rate, language: language))
                 .foregroundStyle(rate == nil ? Color.secondary : Color.primary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -263,45 +247,5 @@ private struct TokenSpeedDetails: View {
                     + TokenSpeedFormat.totalsNumber(total, language: language))
                 .accessibilityIdentifier("tokenSpeed.detail.\(id).total.\(key)")
         }
-    }
-}
-
-private struct RecentChatRow: View {
-    let task: RecentTask
-    let language: AppLanguage
-    let privacy: Bool
-
-    var body: some View {
-        VStack(spacing: 7) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(privacy ? TokenSpeedFormat.privateTitle(task.id, language: language) : task.title)
-                        .font(UsageDesign.font(14, weight: .bold, language: language))
-                        .lineLimit(1)
-                    Text(task.time)
-                        .font(UsageDesign.font(10.5, language: language))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Text(task.tokenText)
-                    .font(UsageDesign.font(14.5, weight: .bold, language: language))
-                    .foregroundStyle(UsageDesign.blue)
-                    .monospacedDigit()
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Color.secondary.opacity(0.10))
-                    if task.progress > 0 {
-                        Rectangle()
-                            .fill(UsageDesign.blue.opacity(0.72))
-                            .frame(width: proxy.size.width * task.progress)
-                    }
-                }
-            }
-            .frame(height: 2.5)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 }

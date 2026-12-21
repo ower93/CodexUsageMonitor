@@ -55,6 +55,65 @@ struct AnalyticsDatabaseTests {
         #expect(throws: AnalyticsDatabase.Failure.self) { try database.synchronize(ledger: APICostLedger(), sessions: []) }
     }
 
+    @Test
+    func fullReadSkipsExactDuplicatesButNotRenamesOrRemovedFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = AnalyticsDatabase(url: directory.appendingPathComponent("analytics.sqlite"))
+        let ledger = makeLedger()
+        try database.synchronize(ledger: ledger, sessions: [AnalyticsSession(id: "root", title: "First")])
+        let first = try #require(try database.readIfChanged(since: nil))
+        let fingerprint = try #require(first.fingerprint)
+        #expect(try database.readIfChanged(since: fingerprint) == nil)
+        #expect(try database.read(model: "unknown").fingerprint == nil)
+        try database.synchronize(ledger: ledger, sessions: [AnalyticsSession(id: "root", title: "Renamed")])
+        let next = try #require(try database.readIfChanged(since: fingerprint))
+        #expect(next.sessions["root"]?.title == "Renamed")
+        #expect(next.records.map(\.value) == ledger.records)
+        #expect(next.fingerprint != fingerprint)
+        try FileManager.default.removeItem(at: database.url)
+        let reset = try #require(try database.readIfChanged(since: next.fingerprint))
+        #expect(reset.fingerprint == nil && reset.records.isEmpty)
+    }
+
+    @MainActor @Test
+    func cachedResultsTrackSelectionAndReloadWithoutRepricing() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let domain = "analytics-test-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: domain)
+        }
+        let database = AnalyticsDatabase(url: directory.appendingPathComponent("analytics.sqlite"))
+        let store = AnalyticsStore(defaults: defaults, databaseURL: database.url)
+        store.filter.period = .allTime
+        let ledger = makeLedger()
+        try database.synchronize(ledger: ledger, sessions: [])
+        await store.reload()
+        #expect(store.result.records.count == 2)
+        #expect(store.modelChoices == ["test", "unknown"])
+        store.selectedDay = "2026-10-06"
+        #expect(store.focusedResult.totals.pricedTokens == 0)
+        #expect(store.result.totals.pricedTokens == 1100)
+        store.selectedDay = "2026-10-05"
+        #expect(store.focusedResult.totals.usd == ledger.records[0].usd)
+        store.filter.ascending.toggle()
+        #expect(store.selectedDay == "2026-10-05")
+        store.filter.model = "test"
+        #expect(store.selectedDay == nil)
+        #expect(store.focusedResult.records.count == 1)
+        store.filter.search = "Updated"
+        #expect(store.result.records.isEmpty)
+        try database.synchronize(ledger: ledger, sessions: [AnalyticsSession(id: "root", title: "Updated")])
+        await store.reload()
+        #expect(store.result.chats.first?.title == "Updated")
+        try database.synchronize(ledger: APICostLedger(), sessions: [])
+        await store.reload()
+        #expect(store.focusedResult.records.isEmpty)
+        #expect(store.modelChoices.isEmpty)
+    }
+
     private func makeLedger() -> APICostLedger {
         var ledger = APICostLedger()
         let historical = APIModelPrice(version: "frozen-old", displayName: "Old Rate", inputPerMillion: 7,

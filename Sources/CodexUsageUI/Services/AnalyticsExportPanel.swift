@@ -39,7 +39,7 @@ private struct AnalyticsShareCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
-                Label("Codex Usage 2.0", systemImage: "gauge.with.dots.needle.67percent")
+                Label("Codex Usage", systemImage: "gauge.with.dots.needle.67percent")
                 Spacer()
                 Text(language.text("Privacy protected", "隐私保护"))
             }.font(UsageDesign.font(18, language: language))

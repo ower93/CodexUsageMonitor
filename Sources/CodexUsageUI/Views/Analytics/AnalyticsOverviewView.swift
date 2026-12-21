@@ -1,111 +1,200 @@
-import Charts
 import SwiftUI
 
 struct AnalyticsOverviewView: View {
     @ObservedObject var analytics: AnalyticsStore
     let language: AppLanguage
     let privacy: Bool
-    let openChats: () -> Void
+    let openChats: (String?) -> Void
+    let openModels: () -> Void
+    @State private var metric = ActivityMetric.value
+    @State private var showsDays = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let result = analytics.result
         let focused = analytics.focusedResult
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(language.text("API-equivalent value, not a bill", "API 等值估算，并非实际账单"))
-                    .font(UsageDesign.font(22, language: language))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160))], alignment: .leading, spacing: 16) {
-                    metric(language.text("Estimated value", "估算价值"), value: focused.totals.pricedTokens > 0 ? AnalyticsFormat.money(focused.totals.usd) : "—")
-                    metric(language.text("Recorded tokens", "已记录 token"), value: AnalyticsFormat.compactTokens(focused.totals.tokens))
-                    metric(language.text("Priced token share", "token 计价覆盖"), value: AnalyticsFormat.percent(focused.totals.pricedShare))
-                    metric(language.text("Cache share · valid rows", "缓存占比 · 有效记录"), value: AnalyticsFormat.percent(focused.totals.cacheShare))
-                }
-                if let comparison = result.comparison {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(language.text("Like-for-like: \(comparison.completedDays) completed days", "可比区间：\(comparison.completedDays) 个完整日"))
-                        Text("\(comparison.current.pricedTokens > 0 ? AnalyticsFormat.money(comparison.current.usd) : "—") / \(comparison.previous.pricedTokens > 0 ? AnalyticsFormat.money(comparison.previous.usd) : "—") · "
-                             + language.text("current / prior week", "本周 / 上周"))
-                            .foregroundStyle(.secondary)
-                        Text(language.text("Today is excluded from both comparison windows. Coverage may differ.", "比较不含今天，两期的数据覆盖可能不同。"))
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }
+            VStack(alignment: .leading, spacing: 16) {
                 if result.records.isEmpty {
-                    ContentUnavailableView(language.text("No local records in this range", "此区间暂无本机记录"),
-                                           systemImage: "chart.bar.xaxis",
-                                           description: Text(language.text("Try another date range or check Data Health.", "请尝试其他日期区间，或检查数据状态。")))
+                    ContentUnavailableView(language.text("No local records", "暂无本机记录"), systemImage: "chart.bar.xaxis",
+                        description: Text(language.text("Try a different date range or check Data Health.", "请尝试其他日期区间，或检查数据状态。")))
+                        .frame(minHeight: 300)
                 } else {
-                    dailyChart(result.days, cost: true)
-                    dailyChart(result.days, cost: false)
-                    HStack {
-                        Text(language.text("Exact daily values", "每日精确值"))
-                        Spacer()
-                        Button(language.text("Explore chats", "查看聊天明细"), action: openChats)
-                    }
-                    Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-                        GridRow {
-                            Text(language.text("Recorded day", "记录日期"))
-                            Text("Tokens")
-                            Text(language.text("Estimated USD", "估算美元"))
-                        }.foregroundStyle(.secondary)
-                        ForEach(result.days.suffix(90)) { day in
-                            GridRow {
-                                Button(day.id) { analytics.selectedDay = day.id; openChats() }.buttonStyle(.link)
-                                Text(AnalyticsFormat.tokens(day.totals.tokens)).monospacedDigit()
-                                Text(day.totals.pricedTokens > 0 ? AnalyticsFormat.money(day.totals.usd) : "—").monospacedDigit()
-                            }
+                    VStack(spacing: 18) {
+                        header(focused)
+                        ActivityChart(days: result.days.suffix(90), language: language, metric: metric, selected: $analytics.selectedDay)
+                        if let comparison = result.comparison, analytics.selectedDay == nil {
+                            comparisonLine(comparison)
                         }
                     }
-                }
-                Text(language.text("Charts show up to 90 recorded days; totals use the full filter. Missing days mean no local record, not confirmed zero account activity.",
-                                   "图表最多展示 90 个有记录的日期，汇总使用完整筛选范围。缺少日期代表无本机记录，不代表账户实际用量为零。"))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }.padding(22)
-        }
-    }
-
-    private func metric(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 26, weight: .regular, design: .rounded)).monospacedDigit().foregroundStyle(UsageDesign.blue)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func dailyChart(_ days: [AnalyticsDay], cost: Bool) -> some View {
-        let visibleDays = Array(days.suffix(90))
-        let step = max(1, Int(ceil(Double(visibleDays.count) / 6)))
-        let tickDays = visibleDays.enumerated().compactMap { index, day in index % step == 0 ? day.id : nil }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(cost ? language.text("Daily estimated value · USD", "每日估算价值 · 美元") : language.text("Daily recorded tokens", "每日已记录 token"))
-            Chart(visibleDays) { day in
-              if !cost || day.totals.pricedTokens > 0 {
-                BarMark(x: .value("Day", day.id), y: .value(cost ? "USD" : "Tokens", cost ? day.totals.usd : Double(day.totals.tokens)))
-                    .foregroundStyle(UsageDesign.blue.opacity(analytics.selectedDay == nil || analytics.selectedDay == day.id ? 0.9 : 0.35))
-                    .accessibilityLabel(day.id)
-                    .accessibilityValue(cost ? AnalyticsFormat.money(day.totals.usd) : AnalyticsFormat.tokens(day.totals.tokens))
-              }
-            }
-            .chartXScale(domain: visibleDays.map(\.id))
-            .chartXSelection(value: $analytics.selectedDay)
-            .chartGesture { proxy in
-                SpatialTapGesture().onEnded { value in
-                    proxy.selectXValue(at: value.location.x)
-                }
-            }
-            .chartXAxis {
-                AxisMarks(values: tickDays) { value in
-                    AxisTick()
-                    AxisValueLabel {
-                        if let day = value.as(String.self) { Text(String(day.suffix(5))) }
+                    .analyticsSurface()
+                    HStack(alignment: .top, spacing: 16) {
+                        rankings(focused, chats: true)
+                        rankings(focused, chats: false)
                     }
+                    DisclosureGroup(isExpanded: $showsDays) {
+                        if showsDays { dailyRows(result) }
+                    } label: {
+                        Text(language.text("Daily breakdown", "每日明细")).font(UsageDesign.font(14, language: language))
+                    }.padding(.horizontal, 4)
+                }
+                Text(language.text("API estimates from local records, not a bill. Up to 90 recorded days shown; totals use the full range. Missing days aren’t zero.",
+                                   "本机记录按 API 价格估算，并非账单。图表最多显示 90 个有记录日，汇总按所选范围计算。缺失日期不代表零用量。"))
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }
+            .padding(.horizontal, 22).padding(.bottom, 24).padding(.top, 4)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: showsDays)
+        }
+    }
+
+    private func header(_ result: AnalyticsResult) -> some View {
+        let totals = result.totals
+        let other = metric == .value ? ActivityMetric.tokens : .value
+        let big = metric.formatted(totals)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(metric == .value ? language.text("Estimated API cost", "API 费用估算") :
+                                            language.text("Recorded tokens", "已记录 Tokens"))
+                        .foregroundStyle(.secondary)
+                    Text(big).font(UsageDesign.number(39)).rolling(big)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                }
+                Spacer()
+                Picker(language.text("Metric", "指标"), selection: $metric) {
+                    Text(ActivityMetric.value.label(language)).tag(ActivityMetric.value)
+                    Text("Tokens").tag(ActivityMetric.tokens)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 171)
+            }
+            HStack(spacing: 20) {
+                stat(other.label(language), other.formatted(totals))
+                stat(language.text("Cached input", "输入缓存率"), AnalyticsFormat.percent(totals.cacheShare))
+                    .help(language.text("Valid input rows only", "仅统计分类有效的输入"))
+                stat(language.text("Priced", "计价覆盖"), AnalyticsFormat.percent(totals.pricedShare))
+            }
+            Divider()
+        }
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.callout).foregroundStyle(.secondary)
+            Text(value).font(UsageDesign.number(14)).rolling(value)
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func comparisonLine(_ c: AnalyticsComparison) -> some View {
+        HStack {
+            Image(systemName: "calendar")
+            Text(language.text("First \(c.completedDays) full days · this / last week", "前 \(c.completedDays) 个完整日 · 本周 / 上周"))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(metric.formatted(c.current) + "  /  " + metric.formatted(c.previous)).monospacedDigit()
+        }
+        .font(.callout)
+        .help(language.text("Today excluded. Coverage may differ.", "不含今天，两期的记录覆盖可能不同。"))
+    }
+
+    private struct Rank: Identifiable {
+        let id: String
+        let name: String
+        let totals: AnalyticsTotals
+    }
+
+    private func rankings(_ result: AnalyticsResult, chats: Bool) -> some View {
+        let items = chats ? result.chats.map {
+            Rank(id: $0.id, name: privacy ? AnalyticsExport.privateChatName($0.id) : $0.title, totals: $0.totals)
+        } : result.models.map { Rank(id: $0.id, name: $0.id, totals: $0.totals) }
+        let ordered = items.sorted {
+            let a = metric.quantity($0.totals) ?? -1, b = metric.quantity($1.totals) ?? -1
+            return a != b ? a > b : $0.id < $1.id
+        }
+        let total = metric.quantity(result.totals) ?? 0
+        let title = chats ? language.text("Top chats", "主要聊天") : language.text("Models", "模型分布")
+        return VStack(spacing: 15) {
+            HStack {
+                Text(title).font(UsageDesign.font(15, weight: .medium, language: language))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(language.text("See all", "查看全部")) {
+                    if chats { openChats(nil) } else { openModels() }
+                }.buttonStyle(.link).font(.callout).accessibilityLabel(title + " · " + language.text("See all", "查看全部"))
+            }
+            ForEach(ordered.prefix(3)) { item in
+                let value = metric.quantity(item.totals)
+                let share = total > 0 ? (value ?? 0) / total : 0
+                Button {
+                    if chats {
+                        openChats(item.id)
+                    } else {
+                        let day = analytics.selectedDay
+                        analytics.filter.model = item.id
+                        analytics.selectedDay = day
+                        openChats(nil)
+                    }
+                } label: {
+                    VStack(spacing: 7) {
+                        HStack(spacing: 8) {
+                            Text(item.name).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            Text(metric.formatted(item.totals)).monospacedDigit().fixedSize()
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                        ShareLine(share: share, tint: chats ? .blue : .teal)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.name + " · " + AnalyticsFormat.percent(value != nil && total > 0 ? share : nil))
+                .accessibilityHint(language.text("View chat details", "查看聊天明细"))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 156, alignment: .topLeading)
+        .analyticsSurface()
+    }
+
+    private func dailyRows(_ result: AnalyticsResult) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 10) {
+            GridRow {
+                Text(language.text("Recorded day", "记录日期"))
+                Text("Tokens")
+                Text(ActivityMetric.value.label(language))
+                Text(language.text("Priced", "计价覆盖"))
+            }.foregroundStyle(.secondary)
+            ForEach(result.days.suffix(90).reversed()) { day in
+                GridRow {
+                    Button(day.id) { analytics.selectedDay = day.id; openChats(nil) }.buttonStyle(.link)
+                    Text(AnalyticsFormat.tokens(day.totals.tokens))
+                    Text(ActivityMetric.value.formatted(day.totals))
+                    Text(AnalyticsFormat.percent(day.totals.pricedShare))
                 }
             }
-            .frame(height: 170)
-            if let selected = analytics.selectedDay, let day = days.first(where: { $0.id == selected }) {
-                Text("\(selected) · \(AnalyticsFormat.tokens(day.totals.tokens)) tokens · \(day.totals.pricedTokens > 0 ? AnalyticsFormat.money(day.totals.usd) : "—")")
-                    .font(.system(size: 12)).monospacedDigit()
-            }
+        }.monospacedDigit().padding(14).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ShareLine: View {
+    let share: Double
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(.primary.opacity(0.07))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(tint.gradient).frame(width: proxy.size.width * max(0, min(1, share)))
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: share)
+                }
         }
+        .frame(height: 5).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func analyticsSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return self.padding(20)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.68), in: shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.065), lineWidth: 0.8))
     }
 }

@@ -56,119 +56,155 @@ public struct UsagePanelView: View {
         )
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var measuredHeight: CGFloat = 0
+    private var language: AppLanguage { store.language }
     private var displayedHeight: CGFloat {
-        if let previewHeight, !preferencesEnabled {
-            return min(max(135, previewHeight), store.panelMaximumHeight)
-        }
-        let desired = isShowingSettings
-            ? max(preferredHeight, UsagePanelMetrics.settingsMinimumHeight)
-            : preferredHeight
-        return min(desired + (onOpenAnalytics == nil ? 0 : 35), store.panelMaximumHeight)
+        let estimate = isShowingSettings ? UsagePanelMetrics.settingsMinimumHeight : preferredHeight
+        let natural = measuredHeight > 0 ? measuredHeight : estimate
+        return min(store.panelMaximumHeight, max(135, previewHeight ?? natural))
     }
 
     public var body: some View {
-      VStack(spacing: 0) {
         ScrollView(.vertical) {
-          VStack(spacing: 12) {
-            HeaderView(
-                store: store,
-                tuning: tuning,
-                isShowingSettings: $isShowingSettings,
-                onRefresh: onRefresh
-            )
+            Group {
+                if isShowingSettings {
+                    UsageSettingsCard(
+                        showUsageSummary: $storedShowUsageSummary, showRecentTasks: $storedShowRecentTasks,
+                        showAPICost: $storedShowAPICost,
+                        language: Binding(get: { language }, set: { store.setLanguage($0) }),
+                        tuning: tuning, quotaSelection: $store.selectedQuotaID, quotaOptions: store.snapshot.periods,
+                        close: { isShowingSettings = false }
+                    )
+                    .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    overview
+                        .transition(reduceMotion ? .identity : .move(edge: .leading).combined(with: .opacity))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                if previewHeight == nil, height > 0 { measuredHeight = height }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .frame(width: UsagePanelMetrics.width, height: displayedHeight, alignment: .top)
+        .background(BalancedPanelTint(tuning: tuning))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .strokeBorder(.white.opacity(0.27), lineWidth: 0.8).allowsHitTesting(false))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: isShowingSettings)
+        .onChange(of: displayedHeight, initial: true) { _, height in onHeightChange?(height) }
+    }
+
+    private var overview: some View {
+        VStack(spacing: 10) {
+            header.padding(.horizontal, 5).padding(.vertical, 5)
             if showUsageSummary {
-                UsageSummaryCard(snapshot: store.snapshot, language: store.language, tuning: tuning)
+                QuotaOverview(snapshot: store.snapshot, language: language, tuning: tuning,
+                              animateEntry: preferencesEnabled)
                 sourceWarnings([.limits, .account])
             }
             if showRecentTasks {
-                LiveRecentTasksCard(
-                    speed: store.tokenSpeed,
-                    tasks: store.snapshot.recentTasks,
-                    language: store.language,
-                    tuning: tuning,
-                    privacy: privacyMode && (preferencesEnabled || !store.isDemo),
-                    isDemo: store.isDemo
-                )
+                LiveRecentTasksCard(speed: store.tokenSpeed, tasks: store.snapshot.recentTasks,
+                                    language: language, tuning: tuning,
+                                    privacy: privacyMode && (preferencesEnabled || !store.isDemo), isDemo: store.isDemo)
                 sourceWarnings([.threads])
             }
             if showAPICost {
-                APICostEstimateCard(
-                    estimate: store.snapshot.apiCostEstimate,
-                    language: store.language,
-                    tuning: tuning,
-                    issueCount: store.costHealth.issues.count
-                )
+                APICostEstimateCard(estimate: store.snapshot.apiCostEstimate, language: language,
+                                    tuning: tuning, issueCount: store.costHealth.issues.count)
                 sourceWarnings([.cost])
             }
+            footer
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        }
-        .scrollIndicators(.hidden)
-        if let onOpenAnalytics {
-            Button(action: onOpenAnalytics) {
-                Label(store.language.text("Open Analytics", "打开用量分析"), systemImage: "chart.bar.xaxis")
-                    .frame(maxWidth: .infinity)
-            }.buttonStyle(.bordered).keyboardShortcut("a", modifiers: [.command, .shift])
-                .padding(.horizontal, 16).padding(.vertical, 6)
-        }
-        FooterView(snapshot: store.snapshot, language: store.language)
-            .padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 8)
-      }
-        .frame(width: UsagePanelMetrics.width, height: displayedHeight)
-        .background {
-            BalancedPanelTint(tuning: tuning)
-                .ignoresSafeArea()
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.38),
-                            Color.white.opacity(0.08),
-                            Color.black.opacity(0.12)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-                .padding(0.4)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .topTrailing) {
-            if isShowingSettings {
-                ScrollView {
-                  UsageSettingsCard(
-                    showUsageSummary: $storedShowUsageSummary,
-                    showRecentTasks: $storedShowRecentTasks,
-                    showAPICost: $storedShowAPICost,
-                    language: Binding(
-                        get: { store.language },
-                        set: { store.setLanguage($0) }
-                    ),
-                    tuning: tuning,
-                    quotaSelection: $store.selectedQuotaID,
-                    quotaOptions: store.snapshot.periods,
-                    close: { isShowingSettings = false }
-                  ).padding(1)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(.blue.gradient)
+                .frame(width: 40, height: 40)
+                .background(.blue.opacity(0.11), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .center, spacing: 7) {
+                    Text(language.appTitle)
+                        .font(UsageDesign.font(18, weight: .medium, language: language))
+                        .accessibilityAddTraits(.isHeader)
+                    if store.snapshot.planLabel != "CODEX" {
+                        Text(store.snapshot.planLabel)
+                            .font(.system(size: 10, design: .rounded)).tracking(0.5)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.primary.opacity(0.07), in: Capsule())
+                    }
                 }
-                .frame(width: 310, height: min(425, max(120, displayedHeight - 110)))
-                .padding(.top, 96)
-                .padding(.trailing, 16)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(10)
+                HStack(spacing: 5) {
+                    Circle().fill(store.isDemo ? .blue : (store.hasCurrentQuota ? .green : .orange))
+                        .frame(width: 6, height: 6)
+                    Text(store.statusText)
+                        .font(UsageDesign.font(11.5, language: language))
+                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                        .help(store.lastError ?? store.statusText)
+                }
             }
+            Spacer(minLength: 0)
+            if #available(macOS 26, *) {
+                GlassEffectContainer(spacing: 6) { actions }
+            } else { actions }
         }
-        .animation(.easeInOut(duration: 0.18), value: isShowingSettings)
-        .animation(.easeInOut(duration: 0.18), value: preferredHeight)
-        .onAppear {
-            onHeightChange?(displayedHeight)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 7) {
+            Button {
+                if let onRefresh { onRefresh() } else { Task { await store.refresh() } }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .rotationEffect(.degrees(!reduceMotion && store.isRefreshing ? 360 : 0))
+                    .animation(store.isRefreshing ? .smooth(duration: 0.48) : nil, value: store.isRefreshing)
+                    .frame(width: 18, height: 18)
+            }
+            .panelButton().disabled(store.isRefreshing)
+            .accessibilityLabel(language.refreshUsage).help(language.refreshUsage)
+            .accessibilityHint(store.lastError ?? language.refreshFromAccountHint)
+            .keyboardShortcut("r")
+            Button { isShowingSettings = true } label: {
+                Image(systemName: "gearshape").frame(width: 18, height: 18)
+            }
+            .panelButton().help(language.showSettings).accessibilityLabel(language.showSettings)
+            .keyboardShortcut(",")
         }
-        .onChange(of: displayedHeight) { _, newHeight in
-            onHeightChange?(newHeight)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            if let onOpenAnalytics {
+                Button(action: onOpenAnalytics) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chart.xyaxis.line")
+                        Text(language.text("Analytics", "用量分析"))
+                        Image(systemName: "arrow.up.right").font(.caption)
+                    }
+                    .padding(.vertical, 6).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(.blue)
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+            }
+            Spacer(minLength: 0)
+            if let count = store.snapshot.availableResets {
+                Text(language.availableResets(count)).foregroundStyle(.secondary)
+                Text("·").foregroundStyle(.tertiary)
+            }
+            Text(language.updatedAt(store.snapshot.updatedAt?.formatted(.dateTime.hour().minute().locale(language.locale)) ?? "—"))
+                .foregroundStyle(.secondary).monospacedDigit()
+        }
+        .font(UsageDesign.font(11.5, language: language)).lineLimit(1).minimumScaleFactor(0.8)
+        .padding(.horizontal, 8)
+        .contextMenu {
+            Button(language.quitApplication) { NSApp.terminate(nil) }
         }
     }
 
@@ -214,64 +250,40 @@ private struct APICostEstimateCard: View {
 
     var body: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 7) {
-                Image(systemName: "dollarsign.circle")
-                    .font(.system(size: 15, weight: .semibold))
-                Text(language.apiCostTitle)
-                    .font(UsageDesign.font(15, weight: .bold, language: language))
+            HStack {
+                Label(language.text("API cost estimate", "API 费用估算"), systemImage: "dollarsign.circle")
+                    .font(UsageDesign.font(13.5, weight: .medium, language: language))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(language.standardAPIRates)
-                    .font(UsageDesign.font(10.5, weight: .medium, language: language))
-                    .foregroundStyle(.secondary)
+                Text(estimate.map { language.pricedCoverage($0.coveragePercent) } ?? "—")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(currentWeekValue)
-                    .font(UsageDesign.font(25, weight: .bold, language: language))
-                    .foregroundStyle(UsageDesign.blue)
-                    .monospacedDigit()
-                Text(language.metricCurrentWeek)
-                    .font(UsageDesign.font(11.5, weight: .medium, language: language))
-                    .foregroundStyle(.secondary)
-                    .help(language.currentWeekCostHint)
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(lifetimeValue)
-                        .font(UsageDesign.font(15, weight: .bold, language: language))
-                        .monospacedDigit()
-                    Text(language.lifetimeCost)
-                        .font(UsageDesign.font(10.5, language: language))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Divider()
-                .opacity(0.32)
-
-            HStack(spacing: 6) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 11, weight: .medium))
-                Text(language.currentWeekStart)
-                    .lineLimit(1)
+            HStack {
+                amount(currentWeekValue, label: language.metricCurrentWeek, leading: true)
                     .help(language.currentWeekCostHint)
                 Spacer(minLength: 8)
-                Text(estimate.map { language.pricedCoverage($0.coveragePercent) } ?? "—")
-                    .monospacedDigit()
+                amount(lifetimeValue, label: language.lifetimeCost, leading: false)
             }
-            .font(UsageDesign.font(10.5, weight: .medium, language: language))
-            .foregroundStyle(.secondary)
-
-            Text(issueCount > 0 ? language.text("\(issueCount) data issues · See Data Health", "\(issueCount) 项数据问题 · 请查看数据状态") : language.costDisclaimer)
-                .font(UsageDesign.font(9.5, language: language))
-                .foregroundStyle(issueCount > 0 ? Color.orange : Color.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .lineLimit(2)
+            if issueCount > 0 {
+                Label(language.text("\(issueCount) issues · See Data Health", "\(issueCount) 项异常 · 查看数据状态"),
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 13)
         .background(GlassCardBackground(tuning: tuning))
+        .help(language.standardAPIRates + " · " + language.costDisclaimer)
+        .accessibilityHint(language.costDisclaimer)
+    }
+
+    private func amount(_ value: String, label: String, leading: Bool) -> some View {
+        VStack(alignment: leading ? .leading : .trailing, spacing: 2) {
+            Text(value).font(UsageDesign.number(22)).rolling(value)
+                .foregroundStyle(leading ? Color.blue : Color.primary)
+            Text(label).font(UsageDesign.font(11, language: language)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
     }
 
     private static func currency(_ value: Double) -> String {
@@ -282,211 +294,5 @@ private struct APICostEstimateCard: View {
             return String(format: "$%.2fK", value / 1_000)
         }
         return String(format: "$%.2f", value)
-    }
-}
-
-private struct HeaderView: View {
-    @ObservedObject var store: UsageStore
-    let tuning: GlassTuning
-    @Binding var isShowingSettings: Bool
-    let onRefresh: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(UsageDesign.blue.opacity(0.15))
-                    .frame(width: 36, height: 36)
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(UsageDesign.blue)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Text(store.language.appTitle)
-                        .font(UsageDesign.font(20, weight: .bold, language: store.language))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .layoutPriority(1)
-                    Text(store.snapshot.planLabel)
-                        .font(UsageDesign.font(11, weight: .bold, language: store.language))
-                        .tracking(1.0)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(store.hasCurrentQuota ? UsageDesign.green : Color.orange)
-                        .frame(width: 8, height: 8)
-                    Text(store.statusText)
-                        .font(UsageDesign.font(13, language: store.language))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 4) {
-                Button {
-                    if let onRefresh {
-                        onRefresh()
-                    } else {
-                        Task { await store.refresh() }
-                    }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 34, height: 34)
-                        if store.isRefreshing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(store.language.refreshUsage)
-                .accessibilityHint(store.lastError ?? store.language.refreshFromAccountHint)
-
-                Button {
-                    isShowingSettings.toggle()
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(isShowingSettings ? 0.25 : 0.14))
-                            .frame(width: 30, height: 30)
-                        Image(systemName: isShowingSettings ? "gearshape.fill" : "gearshape")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(isShowingSettings ? UsageDesign.blue : Color.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(store.language.showSettings)
-                .accessibilityLabel(store.language.showSettings)
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 70)
-        .background(GlassCardBackground(tuning: tuning))
-    }
-}
-
-private struct UsageSummaryCard: View {
-    let snapshot: UsageSnapshot
-    let language: AppLanguage
-    let tuning: GlassTuning
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if snapshot.periods.isEmpty {
-                    Label(language.text("Quota data unavailable", "暂无额度数据"), systemImage: "questionmark.circle")
-                        .font(UsageDesign.font(14, language: language)).foregroundStyle(.secondary).padding(22)
-                }
-                ForEach(Array(snapshot.periods.enumerated()), id: \.element.id) { index, period in
-                    QuotaRow(period: period, language: language)
-                    if index < snapshot.periods.count - 1 {
-                        Divider()
-                            .opacity(0.32)
-                            .padding(.horizontal, 14)
-                    }
-                }
-            }
-
-            Divider()
-                .opacity(0.38)
-
-            HStack(spacing: 0) {
-                ForEach(snapshot.metrics) { metric in
-                    VStack(spacing: 4) {
-                        Text(metric.value)
-                            .font(UsageDesign.font(19, weight: .bold, language: language))
-                            .monospacedDigit()
-                        Text(metric.label)
-                            .font(UsageDesign.font(12, weight: .medium, language: language))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(height: 79)
-        }
-        .background(GlassCardBackground(tuning: tuning))
-    }
-}
-
-private struct QuotaRow: View {
-    let period: UsagePeriod
-    let language: AppLanguage
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(period.title)
-                    .font(UsageDesign.font(16, weight: .bold, language: language))
-                Spacer()
-                Text("\(period.remainingPercent)%")
-                    .font(UsageDesign.font(20, weight: .bold, language: language))
-                    .foregroundStyle(UsageDesign.blue)
-                    .monospacedDigit()
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.secondary.opacity(0.14))
-                    Capsule()
-                        .fill(UsageDesign.blue)
-                        .frame(width: proxy.size.width * CGFloat(period.remainingPercent) / 100)
-                }
-            }
-            .frame(height: 10)
-
-            HStack {
-                Text(language.remaining)
-                Spacer()
-                Text(period.resetText)
-            }
-            .font(UsageDesign.font(11.5, language: language))
-            .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-    }
-}
-
-private struct FooterView: View {
-    let snapshot: UsageSnapshot
-    let language: AppLanguage
-
-    private var updatedTime: String {
-        guard let date = snapshot.updatedAt else { return "—" }
-        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
-    }
-
-    var body: some View {
-        HStack {
-            Label(snapshot.availableResets.map(language.availableResets) ?? (language == .english ? "Resets unknown" : "重置次数未知"), systemImage: "clock.arrow.circlepath")
-            Spacer()
-            Text(language.updatedAt(updatedTime))
-        }
-        .font(UsageDesign.font(11.5, weight: .medium, language: language))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
-        .frame(height: 24)
-        .contextMenu {
-            Button(language.quitApplication) {
-                NSApplication.shared.terminate(nil)
-            }
-        }
     }
 }

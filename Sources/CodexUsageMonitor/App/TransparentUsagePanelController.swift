@@ -44,10 +44,8 @@ final class TransparentUsagePanelController {
             contentRect: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
-            defer: false
+            defer: true
         )
-
-        configurePanel(store: store)
     }
 
     func toggle() {
@@ -78,12 +76,12 @@ final class TransparentUsagePanelController {
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
-        panel.animationBehavior = .utilityWindow
+        panel.animationBehavior = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .none : .utilityWindow
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
 
-        let rootView = NSView(frame: NSRect(x: 0, y: 0, width: Layout.width, height: Layout.height))
+        let rootView = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
         rootView.wantsLayer = true
         rootView.layer?.backgroundColor = NSColor.clear.cgColor
         rootView.layer?.cornerRadius = Layout.cornerRadius
@@ -113,7 +111,8 @@ final class TransparentUsagePanelController {
                 }
             )
         )
-        hostingView.frame = NSRect(x: 0, y: 0, width: Layout.width, height: Layout.height)
+        hostingView.frame = rootView.bounds
+        hostingView.sizingOptions = []
         hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -132,13 +131,15 @@ final class TransparentUsagePanelController {
             frame.origin.y += frame.height - height
         }
         frame.size.height = height
-        panel.setFrame(frame, display: panel.isVisible, animate: panel.isVisible)
+        // SwiftUI animates the disclosure. Do not stack a blocking AppKit resize on each layout pass.
+        panel.setFrame(frame, display: panel.isVisible, animate: false)
         panel.invalidateShadow()
     }
 
     private func show() {
         let screen = statusItem?.button?.window?.screen ?? NSScreen.main
         store.panelMaximumHeight = max(135, (screen?.visibleFrame.height ?? UsagePanelMetrics.height) - 2 * Layout.screenMargin)
+        configurePanel(store: store)
         resizePanel(to: min(store.panelMaximumHeight, panel.frame.height))
         positionPanel()
         panel.makeKeyAndOrderFront(nil)
@@ -153,6 +154,8 @@ final class TransparentUsagePanelController {
     private func close() {
         if panel.isVisible {
             panel.orderOut(nil)
+            // Drop observers and materials while only the status item is visible.
+            panel.contentView = nil
             visibilityDidChange(false)
         }
         removeEventMonitors()

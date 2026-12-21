@@ -41,7 +41,7 @@ struct PreviewRendererTool {
         }
         let store = UsageStore(autoRefresh: false, previewOnly: !arguments.contains("--empty"), language: language)
         let height: CGFloat = arguments.contains("--compact") ? 520
-            : (arguments.contains("--full") ? 960 : UsagePanelMetrics.height)
+            : (showsSettings ? UsagePanelMetrics.settingsMinimumHeight : arguments.contains("--empty") ? 490 : UsagePanelMetrics.height)
         store.panelMaximumHeight = height
         let tuning = GlassTuning.final
         let content = ZStack {
@@ -64,6 +64,7 @@ struct PreviewRendererTool {
         }
         .environment(\.colorScheme, dark ? .dark : .light)
         .frame(width: UsagePanelMetrics.width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         let png = try await UsagePreviewExport.render(content,
             size: NSSize(width: UsagePanelMetrics.width, height: height), dark: dark)
         try png.write(to: URL(fileURLWithPath: outputPath), options: .atomic)

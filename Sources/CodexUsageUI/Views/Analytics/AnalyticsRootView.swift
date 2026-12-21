@@ -7,6 +7,7 @@ public struct AnalyticsRootView: View {
     @State private var section: AnalyticsSection? = .overview
     @State private var selectedChat: String?
     @State private var exportError: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let refresh: () -> Void
     private var language: AppLanguage { usage.language }
 
@@ -23,20 +24,19 @@ public struct AnalyticsRootView: View {
                     .accessibilityIdentifier("analytics.section.\(destination.rawValue)")
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 145, ideal: 170, max: 220)
+            .navigationSplitViewColumnWidth(min: 140, ideal: 180, max: 240)
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Codex Usage 2.0").font(.system(size: 12))
-                    Text(language.text("Local data · API-equivalent estimates", "本机数据 · API 等值估算"))
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                }.padding()
+                VStack(alignment: .leading, spacing: 7) {
+                    Label("Codex Usage", systemImage: "gauge.with.dots.needle.67percent")
+                        .font(.system(size: 13, design: .rounded))
+                    Text(usage.isDemo ? language.text("Demo · Synthetic data", "演示 · 虚构数据")
+                         : language.text("Local data · USD estimates", "本机数据 · 美元估算"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
         } detail: {
             VStack(spacing: 0) {
-                if usage.isDemo {
-                    Text(language.text("DEMO · Synthetic data only", "演示模式 · 仅使用虚构数据"))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(6)
-                }
                 if section != .health { filterBar }
                 if let exportError {
                     Text(exportError).foregroundStyle(.red).padding(8)
@@ -48,18 +48,23 @@ public struct AnalyticsRootView: View {
                 switch section ?? .overview {
                 case .overview:
                     AnalyticsOverviewView(analytics: analytics, language: language, privacy: privacy,
-                                          openChats: { section = .chats })
+                        openChats: { id in selectedChat = id; section = .chats },
+                        openModels: { section = .models })
                 case .chats:
                     AnalyticsChatsView(analytics: analytics, language: language, privacy: privacy, selection: $selectedChat)
                 case .models:
                     AnalyticsModelsView(result: analytics.focusedResult, language: language) { model in
+                        let day = analytics.selectedDay
                         analytics.filter.model = model
+                        analytics.selectedDay = day
+                        selectedChat = nil
                         section = .chats
                     }
                 case .health:
                     AnalyticsHealthView(usage: usage, analytics: analytics, privacy: privacy)
                 }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.21), value: section)
             .navigationTitle((section ?? .overview).title(language))
             .toolbar {
                 ToolbarItemGroup {
@@ -68,7 +73,11 @@ public struct AnalyticsRootView: View {
                         .accessibilityLabel(language.text("Privacy mode", "隐私模式"))
                         .accessibilityIdentifier("analytics.privacy")
                         .toggleStyle(.button)
-                    Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
+                    Button { refresh() } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .rotationEffect(.degrees(!reduceMotion && usage.isRefreshing ? 360 : 0))
+                            .animation(usage.isRefreshing ? .smooth(duration: 0.45) : nil, value: usage.isRefreshing)
+                    }.disabled(usage.isRefreshing)
                         .help(language.refreshUsage).keyboardShortcut("r")
                         .accessibilityLabel(language.refreshUsage)
                         .accessibilityIdentifier("analytics.refresh")
@@ -95,41 +104,69 @@ public struct AnalyticsRootView: View {
     }
 
     private var filterBar: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 10) {
-                Picker(language.text("Period", "期间"), selection: $analytics.filter.period) {
-                    ForEach(AnalyticsFilter.Period.allCases, id: \.self) { Text($0.title(language)).tag($0) }
-                }.frame(maxWidth: 230)
-                Picker(language.text("Model", "模型"), selection: $analytics.filter.model) {
-                    Text(language.text("All models", "全部模型")).tag("")
-                    ForEach(Array(Set(analytics.data.records.map { $0.value.model })).sorted(), id: \.self) { Text($0).tag($0) }
-                }.frame(maxWidth: 300)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    periodPicker.pickerStyle(.segmented).fixedSize()
+                    periodPicker.pickerStyle(.menu).frame(width: 145)
+                }
                 Spacer(minLength: 0)
                 if analytics.isLoading { ProgressView().controlSize(.small) }
+                Picker(language.text("Model", "模型"), selection: $analytics.filter.model) {
+                    Text(language.text("All models", "全部模型")).tag("")
+                    if !analytics.filter.model.isEmpty, !analytics.modelChoices.contains(analytics.filter.model) {
+                        Text(analytics.filter.model).tag(analytics.filter.model)
+                    }
+                    ForEach(analytics.modelChoices, id: \.self) { Text($0).tag($0) }
+                }.labelsHidden().frame(minWidth: 105, idealWidth: 145, maxWidth: 162)
+                if usage.isDemo {
+                    Text(language.text("Demo", "演示")).font(.caption).foregroundStyle(.blue)
+                        .padding(.horizontal, 9).padding(.vertical, 4).background(.blue.opacity(0.09), in: Capsule())
+                }
             }
             if analytics.filter.period == .custom {
                 HStack {
-                    TextField("YYYY-MM-DD", text: $analytics.filter.customStart).frame(width: 120)
+                    TextField("YYYY-MM-DD", text: $analytics.filter.customStart)
+                        .accessibilityLabel(language.text("From", "起始日期")).frame(width: 112)
                     Text("–")
-                    TextField("YYYY-MM-DD", text: $analytics.filter.customEnd).frame(width: 120)
-                    if !analytics.result.range.isValid { Text(language.text("Invalid date range", "日期范围无效")).foregroundStyle(.red) }
+                    TextField("YYYY-MM-DD", text: $analytics.filter.customEnd)
+                        .accessibilityLabel(language.text("To", "结束日期")).frame(width: 112)
+                    if !analytics.result.range.isValid { Text(language.text("Invalid dates", "日期范围无效")).foregroundStyle(.red) }
                 }
             }
-            HStack {
-                TextField(language.text("Search chat names or IDs", "搜索聊天名称或编号"), text: $analytics.filter.search)
-                    .textFieldStyle(.roundedBorder)
-                if let day = analytics.selectedDay {
-                    Button("\(day) ×") { analytics.selectedDay = nil }
-                        .help(language.text("Clear selected day", "清除选中日期"))
-                }
-                if analytics.filter.familyID != nil {
-                    Button(language.text("All families", "全部聊天组")) { analytics.filter.familyID = nil }
-                }
+            if section == .chats || !analytics.filter.search.isEmpty || analytics.selectedDay != nil || analytics.filter.familyID != nil {
+                HStack {
+                    if section == .chats || !analytics.filter.search.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField(language.text("Search chats or IDs", "搜索聊天名称或编号"), text: $analytics.filter.search)
+                                .textFieldStyle(.plain)
+                            if !analytics.filter.search.isEmpty {
+                                Button { analytics.filter.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.plain).accessibilityLabel(language.text("Clear search", "清除搜索"))
+                            }
+                        }.padding(7).background(.quaternary.opacity(0.5), in: Capsule())
+                    }
+                    if let day = analytics.selectedDay {
+                        Button { analytics.selectedDay = nil } label: { Label(day, systemImage: "xmark.circle.fill") }
+                            .help(language.text("Clear selected day", "清除选中日期"))
+                    }
+                    if analytics.filter.familyID != nil {
+                        Button(language.text("All families", "全部聊天组")) { analytics.filter.familyID = nil }
+                    }
+                }.controlSize(.small)
             }
-            Text(language.text("Local recorded days · Monday 00:00 week · ", "本机记录日期 · 周一 00:00 起算 · ") + TimeZone.current.identifier)
-                .font(.system(size: 10)).foregroundStyle(.secondary)
-        }.padding(14)
-        .background(.bar)
+        }
+        .padding(.horizontal, 22).padding(.vertical, 14)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: analytics.filter.period)
+    }
+
+    private var periodPicker: some View {
+        Picker(language.text("Period", "期间"), selection: $analytics.filter.period) {
+            ForEach(AnalyticsFilter.Period.allCases, id: \.self) { Text($0.title(language)).tag($0) }
+        }
+        .labelsHidden()
+        .help(language.text("Weeks start Monday 00:00 · ", "周一 00:00 起算 · ") + TimeZone.current.identifier)
     }
 }
 

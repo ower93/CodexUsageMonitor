@@ -299,7 +299,7 @@ private final class CodexAppServerSession: @unchecked Sendable {
                         "clientInfo": [
                             "name": "codex-usage-monitor",
                             "title": "Codex Usage Monitor",
-                            "version": "2.0.1"
+                            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0"
                         ],
                         "capabilities": [
                             "experimentalApi": true,
